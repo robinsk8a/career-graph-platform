@@ -1,19 +1,20 @@
-# 🏛️ Professional Graph Platform: Database Architecture & Schema Specification (v1.0)
+# 🏛️ Professional Graph Platform: Database Architecture & Schema Specification (v1.1)
 
 > **Database Engine:** PostgreSQL (v13+ / v18 Target)  
 > **Schema:** `career`  
 > **Script Reference:** [`database/migrations/000001_init_schema.up.sql`](../database/migrations/000001_init_schema.up.sql)  
-> **Design Philosophy:** *Thick Database* (Enforcing business integrity, anti-corruption shields, and high-performance graph queries natively in SQL).
+> **Design Philosophy:** *Thick Database* (Enforcing business integrity, anti-corruption shields, privacy governance, and high-performance graph queries natively in SQL).
 
 ---
 
 ## 📌 1. Architectural Overview
 
-The **Career Graph Platform** database models professional identities as an **evidence-based acyclic graph**. Information flows from the bottom up:
+The **Career Graph Platform** database models professional identities as an **evidence-based acyclic graph** with a **composable 3-tier career architecture**:
 1. **Master Catalogs** (`technologies`, `skills`) provide normalized vocabulary.
-2. **Evidence Nodes** (`projects`, `experiences`, `educations`, `certifications`) record real-world applications with granular weights.
+2. **Evidence Nodes** (`projects`, `experiences`, `educations`, `certifications`, `publications`, `languages`) record real-world applications with granular weights. Every evidence node supports enterprise privacy (`visibility_level`).
 3. **Compound Hierarchies** (`parent_id`) allow projects to nest into modular systems (e.g. Database $\rightarrow$ API $\rightarrow$ Frontend $\rightarrow$ Full Platform).
-4. **Multi-Profile Apex** (`career_paths`) aggregates and projects specialized portfolio personas tailored to specific career roles.
+4. **Professional Pillars (`professional_pillars`)**: Modular competency building blocks representing focused domains of strength (e.g., *Backend Systems*, *Design Engineering*, *Cloud Automation*). Enables instant Day-1 onboarding.
+5. **Composable Apex Profiles (`master_career_paths`)**: Flexible containers allowing candidates to compose multiple pillars into hybrid job personas (e.g., *Hybrid Systems & Product Engineer*), complete with emphasis weights and private recruiter share tokens.
 
 ---
 
@@ -21,7 +22,8 @@ The **Career Graph Platform** database models professional identities as an **ev
 
 ```mermaid
 erDiagram
-    users ||--o{ career_paths : "defines"
+    users ||--o{ master_career_paths : "defines"
+    users ||--o{ professional_pillars : "owns"
     users ||--o{ projects : "owns"
     users ||--o{ experiences : "has"
     users ||--o{ educations : "attained"
@@ -29,11 +31,14 @@ erDiagram
     users ||--o{ publications : "authored"
     users ||--o{ languages : "speaks"
 
+    master_career_paths ||--o{ master_paths_pillars : "composes"
+    professional_pillars ||--o{ master_paths_pillars : "composed by"
+
     projects ||--o{ projects : "contains (hierarchy)"
 
-    career_paths ||--o{ career_paths_technologies : "prioritizes"
-    career_paths ||--o{ career_paths_skills : "prioritizes"
-    career_paths ||--o{ career_paths_projects : "pins"
+    professional_pillars ||--o{ pillars_technologies : "prioritizes"
+    professional_pillars ||--o{ pillars_skills : "prioritizes"
+    professional_pillars ||--o{ pillars_projects : "highlights"
 
     projects ||--o{ projects_technologies : "uses"
     projects ||--o{ projects_skills : "demonstrates"
@@ -51,27 +56,28 @@ erDiagram
     technologies ||--o{ experiences_technologies : "referenced"
     technologies ||--o{ educations_technologies : "referenced"
     technologies ||--o{ certifications_technologies : "referenced"
-    technologies ||--o{ career_paths_technologies : "referenced"
+    technologies ||--o{ pillars_technologies : "referenced"
 
     skills ||--o{ projects_skills : "referenced"
     skills ||--o{ experiences_skills : "referenced"
     skills ||--o{ educations_skills : "referenced"
     skills ||--o{ certifications_skills : "referenced"
-    skills ||--o{ career_paths_skills : "referenced"
+    skills ||--o{ pillars_skills : "referenced"
 ```
 
 ---
 
 ## ⚙️ 3. Core Architectural Pillars
 
-### 1. Custom Domains (Strict Type Safety)
+### 1. Custom Domains (Strict Type Safety & Privacy Governance)
 * **`email_type`**: Enforces valid email regex, forces lowercase trimmed normalization, and restricts length to `< 255`.
 * **`url_type`**: Enforces strict `http://` or `https://` protocol prefixes.
 * **`slug_type`**: Strict slug regex `^[a-z0-9]+(?:-[a-z0-9]+)*$` preventing empty values, leading/trailing hyphens, or double hyphens.
 * **`valid_text_type`**: Prevents blank or whitespace-only inputs across all text columns.
+* **`visibility_type`**: Strict validation (`'public'`, `'unlisted'`, `'private'`) protecting proprietary work and enterprise NDAs.
 
 ### 2. Fractional Indexing for Drag & Drop UI (`DOUBLE PRECISION`)
-* All sortable user profile collections (`projects`, `experiences`, `educations`, `certifications`, `languages`, `publications`, `career_paths`) utilize `sort_order DOUBLE PRECISION NOT NULL DEFAULT 0.0`.
+* All sortable user profile collections (`projects`, `experiences`, `educations`, `certifications`, `languages`, `publications`, `professional_pillars`, `master_career_paths`, `master_paths_pillars`) utilize `sort_order DOUBLE PRECISION NOT NULL DEFAULT 0.0`.
 * **Zero Write-Amplification**: When an item is moved between position `1.0` and `2.0`, the frontend sets `sort_order = 1.5`. Only a **single row** is updated, eliminating table locks.
 * **Composite Feed Indexes**: Every profile entity has a composite B-Tree index on `(user_id, sort_order ASC)` to enable index-only sorted feed queries.
 
@@ -79,6 +85,7 @@ erDiagram
 * `parent_id UUID REFERENCES projects(id) ON DELETE CASCADE`: Supports infinite nesting of projects, sub-projects, microservices, and tasks.
 * `project_type`: Enum classification (`'system'`, `'component'`, `'milestone'`).
 * `display_mode`: Visibility rules (`'public_standalone'`, `'nested_only'`, `'archived'`).
+* `visibility_level`: Privacy tier (`'public'`, `'unlisted'`, `'private'`).
 * **Cycle Prevention**: The `prevent_project_hierarchy_cycle()` PL/pgSQL trigger mathematically blocks circular references and enforces a maximum depth limit.
 
 ### 4. Contextual Top-N Ranking (Partial Unique Indexes)
@@ -91,17 +98,18 @@ erDiagram
   ```
   Enforces at most one item per rank (1 to 5) while allowing unlimited standard unranked (`NULL`) technologies without trigger overhead.
 
-### 5. Multi-Profile Apex (`career_paths`)
-* Enables users to create specialized public personas (e.g. `/username/senior-backend-engineer` vs `/username/devops-architect`).
+### 5. Composable Multi-Pillar Apex (`master_career_paths`)
+* Enables users to project specialized public personas (e.g. `/username/hybrid-systems-product-engineer`).
 * **Single Primary Profile Shield**:
   ```sql
-  CREATE UNIQUE INDEX unique_primary_career_path_per_user 
-  ON career_paths (user_id) 
+  CREATE UNIQUE INDEX unique_primary_master_career_path_per_user 
+  ON master_career_paths (user_id) 
   WHERE is_primary = TRUE;
   ```
+* **Recruiter Share Tokens**: Every master career path generates a unique `share_token UUID` allowing candidates to grant private, unlisted access to specific recruiters without making confidential work globally indexable.
 
 ### 6. Reverse Foreign Key Indexes
-* All 11 junction tables feature reverse B-Tree indexes on `technology_id` and `skill_id` to accelerate reverse lookups (*"Show all projects built with Go"*) and avoid full table locks during `CASCADE` deletions.
+* All 12 junction tables feature reverse B-Tree indexes on foreign keys to accelerate reverse lookups and avoid full table locks during `CASCADE` deletions.
 
 ---
 
@@ -119,19 +127,24 @@ erDiagram
 | `users` | `id`, `username`, `email`, `social_links` (JSONB), `password_hash`, `auth_provider`, `provider_id` | Core user table with hybrid local/OAuth authentication constraint. |
 
 ### C. Evidence & Profile Nodes (One-to-Many with `users`)
-| Table | Hierarchy / Sorting | Business Shields & Integrity |
+| Table | Hierarchy / Sorting | Privacy & Integrity Shields |
 | :--- | :--- | :--- |
-| `projects` | `parent_id`, `project_type`, `display_mode`, `sort_order` | `valid_dates`, `valid_current_status`, cycle trigger. |
+| `projects` | `parent_id`, `project_type`, `display_mode`, `sort_order` | `visibility_level`, `valid_dates`, `valid_current_status`, cycle trigger. |
 | `experiences` | `sort_order` | `valid_dates`, `valid_current_status`. |
 | `educations` | `sort_order` | `valid_dates`, `valid_current_status`. |
 | `certifications` | `sort_order` | `valid_dates`, duplicate name/org unique index. |
-| `publications` | `sort_order` | `valid_publication_type`. |
+| `publications` | `sort_order` | `visibility_level`, `valid_publication_type`. |
 | `languages` | `sort_order` | `valid_proficiency`, duplicate language unique index. |
-| `career_paths` | `sort_order`, `is_primary`, `is_public` | `unique_user_career_path_slug`, single primary index. |
+| `professional_pillars` | `sort_order` | `visibility_level`, `unique_user_pillar_slug`. |
+| `master_career_paths` | `sort_order`, `is_primary` | `visibility_level`, `share_token`, `unique_user_master_career_path_slug`, single primary index. |
 
 ### D. Graph Junction Tables (Many-to-Many)
 | Junction Table | Connected Entities | Specialized Columns |
 | :--- | :--- | :--- |
+| `master_paths_pillars` | `master_career_paths` $\leftrightarrow$ `professional_pillars` | `emphasis_weight` (1-10), `sort_order`. |
+| `pillars_technologies` | `professional_pillars` $\leftrightarrow$ `technologies` | `importance_weight` (1-10). |
+| `pillars_skills` | `professional_pillars` $\leftrightarrow$ `skills` | `importance_weight` (1-10). |
+| `pillars_projects` | `professional_pillars` $\leftrightarrow$ `projects` | `relevance_weight` (1-10), `sort_order`, `is_pinned`. |
 | `projects_technologies` | `projects` $\leftrightarrow$ `technologies` | `tech_relevance_weight` (1-10), `tech_mastery_level` (1-5), `tech_feature_rank` (1-5). |
 | `projects_skills` | `projects` $\leftrightarrow$ `skills` | `skill_relevance_weight` (1-10), `skill_mastery_level` (1-5), `skill_feature_rank` (1-5). |
 | `experiences_technologies` | `experiences` $\leftrightarrow$ `technologies` | `tech_relevance_weight` (1-10), `tech_mastery_level` (1-5). |
@@ -140,19 +153,64 @@ erDiagram
 | `educations_skills` | `educations` $\leftrightarrow$ `skills` | `skill_relevance_weight` (1-10). |
 | `certifications_technologies` | `certifications` $\leftrightarrow$ `technologies` | `tech_relevance_weight` (1-10). |
 | `certifications_skills` | `certifications` $\leftrightarrow$ `skills` | `skill_relevance_weight` (1-10). |
-| `career_paths_technologies` | `career_paths` $\leftrightarrow$ `technologies` | `importance_weight` (1-10). |
-| `career_paths_skills` | `career_paths` $\leftrightarrow$ `skills` | `importance_weight` (1-10). |
-| `career_paths_projects` | `career_paths` $\leftrightarrow$ `projects` | `sort_order`, `is_pinned`. |
 
 ---
 
 ## 🍳 5. Key Query Recipes
 
-### Recipe 1: Traverse Full Project Tree with Breadcrumbs (Recursive CTE)
+### Recipe 1: Recruiter 6-Second Executive Scan
+```sql
+SELECT 
+    u.id AS user_id,
+    u.full_name,
+    u.username,
+    u.avatar_url,
+    mcp.title AS hybrid_job_title,
+    mcp.headline,
+    mcp.share_token,
+    (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'pillar_id', pp2.id,
+                'title', pp2.title,
+                'emphasis', mpp2.emphasis_weight,
+                'sort_order', mpp2.sort_order
+            ) ORDER BY mpp2.sort_order ASC
+        )
+        FROM career.master_paths_pillars mpp2
+        JOIN career.professional_pillars pp2 ON mpp2.pillar_id = pp2.id
+        WHERE mpp2.master_career_path_id = mcp.id
+    ) AS pillars_summary
+FROM career.users u
+JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
+WHERE u.username = :username;
+```
+
+### Recipe 2: Composable Master Career Path Competency Radar
+```sql
+SELECT 
+    mcp.title AS master_title,
+    pp.title AS pillar_title,
+    mpp.emphasis_weight,
+    COALESCE(ROUND(AVG(pt.tech_relevance_weight * pt.tech_mastery_level), 1), 0.0) AS raw_pillar_score,
+    COALESCE(ROUND((AVG(pt.tech_relevance_weight * pt.tech_mastery_level) * (mpp.emphasis_weight / 10.0)), 1), 0.0) AS weighted_composite_score,
+    COUNT(DISTINCT p.id) AS public_projects_count
+FROM career.master_career_paths mcp
+JOIN career.master_paths_pillars mpp ON mpp.master_career_path_id = mcp.id
+JOIN career.professional_pillars pp ON mpp.pillar_id = pp.id
+LEFT JOIN career.pillars_projects pp_proj ON pp_proj.pillar_id = pp.id
+LEFT JOIN career.projects p ON pp_proj.project_id = p.id AND p.visibility_level != 'private'
+LEFT JOIN career.projects_technologies pt ON pt.project_id = p.id
+WHERE mcp.id = :master_career_path_id
+GROUP BY mcp.title, pp.title, mpp.emphasis_weight, mpp.sort_order
+ORDER BY mpp.sort_order ASC;
+```
+
+### Recipe 3: Traverse Project Tree with Breadcrumbs & Privacy Shield
 ```sql
 WITH RECURSIVE project_tree AS (
     SELECT 
-        id, user_id, parent_id, title, project_type, sort_order,
+        id, user_id, parent_id, title, project_type, sort_order, visibility_level,
         1 AS depth, ARRAY[title] AS breadcrumbs
     FROM career.projects
     WHERE id = :root_project_id
@@ -160,47 +218,12 @@ WITH RECURSIVE project_tree AS (
     UNION ALL
 
     SELECT 
-        c.id, c.user_id, c.parent_id, c.title, c.project_type, c.sort_order,
+        c.id, c.user_id, c.parent_id, c.title, c.project_type, c.sort_order, c.visibility_level,
         pt.depth + 1, pt.breadcrumbs || c.title
     FROM career.projects c
     JOIN project_tree pt ON c.parent_id = pt.id
 )
-SELECT * FROM project_tree ORDER BY depth ASC, sort_order ASC;
-```
-
-### Recipe 2: Roll Up Technologies from Sub-Projects to Parent System
-```sql
-WITH RECURSIVE project_nodes AS (
-    SELECT id FROM career.projects WHERE id = :root_project_id
-    UNION ALL
-    SELECT p.id FROM career.projects p
-    JOIN project_nodes pn ON p.parent_id = pn.id
-)
-SELECT 
-    t.id, t.name, t.category,
-    ROUND(AVG(pt.tech_relevance_weight), 1) AS avg_weight,
-    MAX(pt.tech_mastery_level) AS max_mastery,
-    COUNT(DISTINCT pn.id) AS subprojects_count
-FROM project_nodes pn
-JOIN career.projects_technologies pt ON pt.project_id = pn.id
-JOIN career.technologies t ON pt.technology_id = t.id
-GROUP BY t.id, t.name, t.category
-ORDER BY avg_weight DESC;
-```
-
-### Recipe 3: Calculate Candidate Score for a Career Path
-```sql
-SELECT 
-    p.user_id,
-    t.name AS tech_name,
-    SUM(pt.tech_relevance_weight * CASE 
-        WHEN p.sort_order = 1.0 THEN 2.0 
-        ELSE 1.0 
-    END) AS calculated_score
-FROM career.projects p
-JOIN career.projects_technologies pt ON pt.project_id = p.id
-JOIN career.technologies t ON pt.technology_id = t.id
-WHERE p.user_id = :user_id
-GROUP BY p.user_id, t.name
-ORDER BY calculated_score DESC;
+SELECT * FROM project_tree 
+WHERE visibility_level != 'private'
+ORDER BY depth ASC, sort_order ASC;
 ```

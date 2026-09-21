@@ -135,12 +135,12 @@ BEGIN
     END IF;
 
     -- -------------------------------------------------------------------------
-    -- TEST 6: Prevent multiple primary career paths per user (Partial Index)
+    -- TEST 6: Prevent multiple primary master career paths per user (Partial Index)
     -- -------------------------------------------------------------------------
     error_caught := FALSE;
     BEGIN
-        -- Alex Morgan already has an is_primary = TRUE career path in seeds
-        INSERT INTO career_paths (user_id, title, slug, is_primary)
+        -- Alex Morgan already has an is_primary = TRUE master career path in seeds
+        INSERT INTO master_career_paths (user_id, title, slug, is_primary)
         VALUES (test_user_id, 'Duplicate Primary Profile', 'duplicate-primary-profile', TRUE);
     EXCEPTION WHEN OTHERS THEN
         error_caught := TRUE;
@@ -148,10 +148,10 @@ BEGIN
 
     IF error_caught THEN
         passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 6: Multiple is_primary=TRUE career paths blocked by partial unique index.';
+        RAISE NOTICE '  [PASS] Test 6: Multiple is_primary=TRUE master career paths blocked by partial unique index.';
     ELSE
         failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 6: Multiple primary career paths were NOT blocked!';
+        RAISE WARNING '  [FAIL] Test 6: Multiple primary master career paths were NOT blocked!';
     END IF;
 
     -- -------------------------------------------------------------------------
@@ -239,6 +239,44 @@ BEGIN
     ELSE
         failed_count := failed_count + 1;
         RAISE WARNING '  [FAIL] Test 10: Inconsistent is_current status was NOT rejected!';
+    END IF;
+
+    -- -------------------------------------------------------------------------
+    -- TEST 11: Reject invalid visibility_level domain values
+    -- -------------------------------------------------------------------------
+    error_caught := FALSE;
+    BEGIN
+        INSERT INTO professional_pillars (user_id, title, slug, visibility_level)
+        VALUES (test_user_id, 'Invalid Pillar Visibility', 'invalid-pillar-visibility', 'secret_classified');
+    EXCEPTION WHEN OTHERS THEN
+        error_caught := TRUE;
+    END;
+
+    IF error_caught THEN
+        passed_count := passed_count + 1;
+        RAISE NOTICE '  [PASS] Test 11: Invalid visibility_level domain value correctly rejected.';
+    ELSE
+        failed_count := failed_count + 1;
+        RAISE WARNING '  [FAIL] Test 11: Invalid visibility_level was NOT rejected!';
+    END IF;
+
+    -- -------------------------------------------------------------------------
+    -- TEST 12: Enforce emphasis_weight range on master_paths_pillars (1-10)
+    -- -------------------------------------------------------------------------
+    error_caught := FALSE;
+    BEGIN
+        INSERT INTO master_paths_pillars (master_career_path_id, pillar_id, emphasis_weight)
+        VALUES ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000004', 99);
+    EXCEPTION WHEN OTHERS THEN
+        error_caught := TRUE;
+    END;
+
+    IF error_caught THEN
+        passed_count := passed_count + 1;
+        RAISE NOTICE '  [PASS] Test 12: Invalid emphasis_weight (> 10) in master_paths_pillars rejected by CHECK constraint.';
+    ELSE
+        failed_count := failed_count + 1;
+        RAISE WARNING '  [FAIL] Test 12: Invalid emphasis_weight was NOT rejected!';
     END IF;
 
     -- -------------------------------------------------------------------------

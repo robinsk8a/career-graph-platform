@@ -1,7 +1,7 @@
 # 🚀 Professional Graph & Portfolio Platform: State & Handover Context
 
-> **Version:** 1.0.0-alpha  
-> **Date:** August 2026  
+> **Version:** 1.1.0-alpha  
+> **Date:** September 2026  
 > **Target Stack:** PostgreSQL 18, Go (Backend API), SvelteKit / TypeScript (Frontend), Docker  
 > **Purpose:** Comprehensive handover document capturing current architectural decisions, deliverables, database state, and the robust monorepo structure to seamlessly continue development in a new repository.
 
@@ -14,8 +14,10 @@ This project is a **Professional Graph API & Multi-Profile Portfolio Platform** 
 ### Core Value Propositions:
 1. **Bottom-Up Evidence Flow**: Mastery is not claimed; it is demonstrated. Projects, work history, education, and certifications attach to a master catalog of technologies and skills with **usage weights (1–10)** and **mastery levels (1–5)**.
 2. **Compound Narrative Hierarchies**: Projects can nest into sub-projects and phases (e.g. *Portfolio Platform* $\rightarrow$ *Phase 1: PostgreSQL Schema* $\rightarrow$ *Phase 2: Go Backend API* $\rightarrow$ *Phase 3: SvelteKit UI*), telling the complete engineering story while allowing sub-projects to exist as standalone showcases.
-3. **Multi-Profile Apex (`career_paths`)**: Users can project specialized public personas (e.g. `/username/senior-backend-engineer` vs `/username/devops-architect`) that dynamically calculate competency scores based on relevant evidence and time decay.
-4. **Reactive Drag & Drop UX**: Implemented via **Fractional Indexing (`sort_order DOUBLE PRECISION`)**, enabling single-row midpoint updates without locking or shifting rows.
+3. **Modular Building Blocks (`professional_pillars`)**: Represents distinct competency domains (e.g., *Backend & Distributed Systems*, *Cloud Infrastructure & Automation*, *UI/UX Design Systems*). Provides low day-1 onboarding friction.
+4. **Composable Career Apex (`master_career_paths`)**: Users can compose multiple pillars into hybrid job personas (e.g., *Hybrid Systems & Product Engineer*), complete with emphasis weights (1–10) and single-primary profile constraints.
+5. **Privacy by Design**: Granular `visibility_level` (`public`, `unlisted`, `private`) protecting enterprise NDAs and proprietary architectures while generating `share_token` URLs for targeted recruiter access.
+6. **Reactive Drag & Drop UX**: Implemented via **Fractional Indexing (`sort_order DOUBLE PRECISION`)**, enabling single-row midpoint updates without locking or shifting rows.
 
 ---
 
@@ -60,15 +62,16 @@ career-graph-platform/
 │
 ├── database/                     # 🗄️ Database Management & Migrations
 │   ├── migrations/               # Immutable versioned migration files
-│   │   ├── 000001_init_schema.up.sql   # <- Core schema DDL
+│   │   ├── 000001_init_schema.up.sql   # <- Core schema DDL (v1.1)
 │   │   └── 000001_init_schema.down.sql # Clean revert script
 │   ├── seeds/                    # Starter & test datasets
 │   │   ├── 000001_catalog_seeds.sql    # Standard Techs & Skills catalog
-│   │   └── 000002_demo_user.sql        # Demo profile with compound project tree
+│   │   └── 000002_demo_profile.sql     # Demo profiles with pillars & master paths
 │   ├── queries/                  # Raw SQL queries compiled by sqlc into Go
 │   │   ├── users.sql
 │   │   ├── projects.sql
-│   │   ├── career_paths.sql
+│   │   ├── career_path_scoring.sql      # Recruiter scan & competency radar queries
+│   │   ├── tech_skill_rollups.sql       # Recursive tree rollups with privacy filters
 │   │   └── catalog.sql
 │   └── schema.sql                # Complete consolidated schema snapshot
 │
@@ -78,8 +81,7 @@ career-graph-platform/
 │   └── API_SPEC.md               # REST API endpoints & payload contracts
 │
 ├── scripts/                      # Local environment & CI scripts
-│   ├── migrate.sh                # Migration runner wrapper
-│   └── seed.sh                   # Seed database runner
+│   └── db.sh                     # Migration, seed, and test runner
 │
 ├── docker-compose.yml            # Local orchestration (PostgreSQL 18 + API + Web)
 ├── Makefile                      # Universal project CLI task runner
@@ -101,23 +103,27 @@ The database is built on the **Thick Database** pattern in PostgreSQL:
   * `url_type`: Strict `http://` or `https://` prefix check.
   * `slug_type`: Strict regex `^[a-z0-9]+(?:-[a-z0-9]+)*$` (no double/trailing hyphens).
   * `valid_text_type`: Blocks empty strings or whitespace-only inputs.
-* **Entities (8 Core Tables)**:
+  * `visibility_type`: Protects confidential work (`'public'`, `'unlisted'`, `'private'`).
+* **Entities (9 Core Tables)**:
   1. `career.users`: Identity, hybrid auth constraint (`valid_auth_credentials`), and dynamic `social_links` JSONB.
   2. `career.technologies`: Master catalog for languages, frameworks, DBs, devops, and tools.
   3. `career.skills`: Master catalog for soft skills, methodologies, design, and tools.
-  4. `career.projects`: Compound hierarchies (`parent_id`, `project_type`, `display_mode`), fractional `sort_order`, survey `custom_data` JSONB.
+  4. `career.projects`: Compound hierarchies (`parent_id`, `project_type`, `display_mode`), fractional `sort_order`, `visibility_level`, survey `custom_data` JSONB.
   5. `career.experiences`: Work history with start/end dates and current role shields.
   6. `career.educations`: Degrees and institutions with date shields.
   7. `career.certifications`: Licenses and credentials with duplicate prevention index.
-  8. `career.career_paths`: Multi-profile apex with `unique_primary_career_path_per_user` partial index and unique slugs.
-  9. `career.languages` & `career.publications`: Supplementary profile evidence.
-* **Junction Tables (11 M:N Relationships)**:
-  * `projects_technologies` & `projects_skills` (featuring `tech_feature_rank` with partial unique index for Top 5).
+  8. `career.professional_pillars`: Focused competency domains with `visibility_level`.
+  9. `career.master_career_paths`: Composable hybrid apex with `unique_primary_master_career_path_per_user` partial index and `share_token`.
+  10. `career.languages` & `career.publications`: Supplementary profile evidence with privacy levels.
+* **Junction Tables (12 M:N Relationships)**:
+  * `master_paths_pillars`: Composes pillars into master hybrid paths with `emphasis_weight` (1–10).
+  * `pillars_technologies` & `pillars_skills`: Maps priority techs and skills to specific pillars.
+  * `pillars_projects`: Pins and weights flagship project evidence for each pillar.
+  * `projects_technologies` & `projects_skills`: Features `tech_feature_rank` (Top 5 partial index).
   * `experiences_technologies` & `experiences_skills`.
   * `educations_technologies` & `educations_skills`.
   * `certifications_technologies` & `certifications_skills`.
-  * `career_paths_technologies`, `career_paths_skills`, & `career_paths_projects`.
-  * *All junction tables include reverse B-Tree indexes on foreign keys to prevent lock contention on CASCADE.*
+  * *All 12 junction tables feature reverse B-Tree indexes on foreign keys to prevent lock contention on CASCADE.*
 * **Automated Functions & Triggers**:
   * `update_updated_at_column()`: Automatically sets `NEW.updated_at = CURRENT_TIMESTAMP`.
   * `prevent_project_hierarchy_cycle()`: Mathematically prevents circular references ($A \rightarrow B \rightarrow A$) and bounds tree depth.

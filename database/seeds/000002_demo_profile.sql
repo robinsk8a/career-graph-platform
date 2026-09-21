@@ -367,65 +367,178 @@ INSERT INTO projects (
         'public_standalone',
         1.0,
         '{"wcag_target": "AAA", "figma_sync": true}'::jsonb
+    ),
+    -- Alex Morgan: Confidential Enterprise Project (Private Visibility Level)
+    (
+        'd0000001-0000-0000-0000-000000000007',
+        'c0000001-0000-0000-0000-000000000001',
+        NULL,
+        'Enterprise Multi-Tenant Settlement Engine',
+        'High-throughput banking settlement pipeline under strict client NDA.',
+        '2024-05-01',
+        '2025-12-01',
+        FALSE,
+        'system',
+        'public_standalone',
+        4.0,
+        '{"confidential": true, "client": "Tier-1 Investment Bank"}'::jsonb
     )
 ON CONFLICT (id) DO NOTHING;
 
+-- Set private visibility on the confidential project
+UPDATE projects SET visibility_level = 'private' WHERE id = 'd0000001-0000-0000-0000-000000000007';
+
 
 -- =============================================================================
--- SECTION 7: MULTI-PROFILE APEX (CAREER PATHS)
+-- SECTION 7: PROFESSIONAL PILLARS & COMPOSABLE MASTER CAREER PATHS
 -- =============================================================================
 
-INSERT INTO career_paths (
+--------------------------------------------------------------------------------
+-- 7.1 PROFESSIONAL PILLARS (Modular Competency Building Blocks)
+--------------------------------------------------------------------------------
+INSERT INTO professional_pillars (
     id,
     user_id,
     title,
     slug,
     summary,
-    is_primary,
-    is_public,
+    visibility_level,
     sort_order
 ) VALUES
-    -- Alex Morgan Profiles
+    -- Alex Morgan: Pillar 1 (Backend Systems)
     (
         'e7000001-0000-0000-0000-000000000001',
         'c0000001-0000-0000-0000-000000000001',
-        'Principal Backend Systems Architect',
-        'backend-architect',
-        'Specializing in high-concurrency Go services, thick PostgreSQL relational modeling, distributed systems, and low-latency database tuning.',
-        TRUE, -- Single Primary for Alex
-        TRUE,
+        'Backend & Distributed Systems',
+        'backend-distributed-systems',
+        'Specializing in high-concurrency Go services, thick PostgreSQL relational modeling, distributed consensus, and low-latency database tuning.',
+        'public',
         1.0
     ),
+    -- Alex Morgan: Pillar 2 (Cloud Infrastructure & Automation)
     (
         'e7000001-0000-0000-0000-000000000002',
         'c0000001-0000-0000-0000-000000000001',
-        'Full-Stack Engineering Lead',
-        'fullstack-lead',
-        'Leading cross-functional engineering teams delivering end-to-end cloud applications using SvelteKit, Go, and cloud-native infrastructure.',
-        FALSE,
-        TRUE,
+        'Cloud Infrastructure & Automation',
+        'cloud-infrastructure-automation',
+        'Designing zero-downtime CI/CD workflows, Docker/Kubernetes container orchestration, and reproducible infrastructure as code on AWS.',
+        'public',
         2.0
     ),
-    -- Sarah Chen Profile
+    -- Alex Morgan: Pillar 3 (Full-Stack Product Engineering)
     (
         'e7000001-0000-0000-0000-000000000003',
+        'c0000001-0000-0000-0000-000000000001',
+        'Full-Stack Product Engineering',
+        'fullstack-product-engineering',
+        'Delivering end-to-end user-facing products with SvelteKit, TypeScript, type-safe API generation, and telemetry-driven feature iterations.',
+        'public',
+        3.0
+    ),
+    -- Sarah Chen: Pillar 1 (UI/UX Design Systems)
+    (
+        'e7000001-0000-0000-0000-000000000004',
+        'c0000001-0000-0000-0000-000000000002',
+        'UI/UX & Design Systems',
+        'ui-ux-design-systems',
+        'Architecting multi-brand design tokens, accessible components in Figma, and human-centered design guidelines.',
+        'public',
+        1.0
+    ),
+    -- Sarah Chen: Pillar 2 (Creative Frontend Engineering)
+    (
+        'e7000001-0000-0000-0000-000000000005',
+        'c0000001-0000-0000-0000-000000000002',
+        'Creative Frontend Engineering',
+        'creative-frontend-engineering',
+        'Translating complex design concepts into production-grade SvelteKit, Tailwind CSS, and performant micro-interactions.',
+        'public',
+        2.0
+    )
+ON CONFLICT (id) DO NOTHING;
+
+
+--------------------------------------------------------------------------------
+-- 7.2 MASTER CAREER PATHS (Composable Multi-Pillar Apex Profiles)
+--------------------------------------------------------------------------------
+INSERT INTO master_career_paths (
+    id,
+    user_id,
+    title,
+    slug,
+    headline,
+    summary,
+    is_primary,
+    visibility_level,
+    share_token,
+    sort_order
+) VALUES
+    -- Alex Morgan: Master Path 1 (Primary: Hybrid Systems & Product Engineer)
+    (
+        'a7000001-0000-0000-0000-000000000001',
+        'c0000001-0000-0000-0000-000000000001',
+        'Hybrid Systems & Product Engineer',
+        'hybrid-systems-product-engineer',
+        'Bridging distributed database engines, automated cloud pipelines, and craft product engineering.',
+        'A comprehensive comb-shaped technical profile combining deep distributed systems architecture with product execution speed and workflow automation.',
+        TRUE, -- Primary profile for Alex
+        'public',
+        '11111111-1111-1111-1111-111111111111',
+        1.0
+    ),
+    -- Alex Morgan: Master Path 2 (Alternative: Principal Systems Architect)
+    (
+        'a7000001-0000-0000-0000-000000000002',
+        'c0000001-0000-0000-0000-000000000001',
+        'Principal Systems Architect',
+        'principal-systems-architect',
+        'Staff-level systems engineering focused on backend data integrity and cloud platform automation.',
+        'Tailored executive profile for enterprise infrastructure and high-concurrency platform engineering roles.',
+        FALSE,
+        'unlisted',
+        '22222222-2222-2222-2222-222222222222',
+        2.0
+    ),
+    -- Sarah Chen: Master Path (Primary: Design Technologist)
+    (
+        'a7000001-0000-0000-0000-000000000003',
         'c0000001-0000-0000-0000-000000000002',
         'Staff UI/UX Design Technologist',
         'design-technologist',
-        'Bridging the gap between creative UI/UX design and production-grade SvelteKit/TypeScript architecture.',
-        TRUE, -- Single Primary for Sarah
-        TRUE,
+        'Harmonizing design tokens in Figma with production SvelteKit/TypeScript components.',
+        'Design engineering lead delivering end-to-end accessible design systems and high-craft digital experiences.',
+        TRUE, -- Primary profile for Sarah
+        'public',
+        '33333333-3333-3333-3333-333333333333',
         1.0
     )
 ON CONFLICT (id) DO NOTHING;
 
 
 -- =============================================================================
--- SECTION 8: ALL 11 JUNCTION RELATIONSHIPS & GRAPH CONNECTIONS
+-- SECTION 8: ALL 12 JUNCTION RELATIONSHIPS & GRAPH CONNECTIONS
 -- =============================================================================
 
 --------------------------------------------------------------------------------
--- 8.1 PROJECTS <-> TECHNOLOGIES
+-- 8.1 MASTER CAREER PATHS <-> PROFESSIONAL PILLARS (Composable M:N)
+--------------------------------------------------------------------------------
+INSERT INTO master_paths_pillars (master_career_path_id, pillar_id, emphasis_weight, sort_order) VALUES
+    -- Alex Master Path 1: Hybrid Systems & Product Engineer (Composes all 3 pillars)
+    ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000001', 10, 1.0), -- Backend Systems (Emphasis: 10)
+    ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000002', 8,  2.0), -- Cloud & Automation (Emphasis: 8)
+    ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000003', 9,  3.0), -- Full-Stack Product (Emphasis: 9)
+
+    -- Alex Master Path 2: Principal Systems Architect (Pillars 1 & 2 only)
+    ('a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000001', 10, 1.0), -- Backend Systems (Emphasis: 10)
+    ('a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000002', 10, 2.0), -- Cloud & Automation (Emphasis: 10)
+
+    -- Sarah Master Path: Design Technologist (Composes Pillars 4 & 5)
+    ('a7000001-0000-0000-0000-000000000003', 'e7000001-0000-0000-0000-000000000004', 10, 1.0), -- UI/UX Design Systems (Emphasis: 10)
+    ('a7000001-0000-0000-0000-000000000003', 'e7000001-0000-0000-0000-000000000005', 9,  2.0)  -- Creative Frontend (Emphasis: 9)
+ON CONFLICT (master_career_path_id, pillar_id) DO NOTHING;
+
+--------------------------------------------------------------------------------
+-- 8.2 PROJECTS <-> TECHNOLOGIES
 --------------------------------------------------------------------------------
 INSERT INTO projects_technologies (project_id, technology_id, tech_relevance_weight, tech_mastery_level, tech_feature_rank) VALUES
     -- Alex: Root Platform
@@ -460,7 +573,7 @@ INSERT INTO projects_technologies (project_id, technology_id, tech_relevance_wei
 ON CONFLICT (project_id, technology_id) DO NOTHING;
 
 --------------------------------------------------------------------------------
--- 8.2 PROJECTS <-> SKILLS
+-- 8.3 PROJECTS <-> SKILLS
 --------------------------------------------------------------------------------
 INSERT INTO projects_skills (project_id, skill_id, skill_relevance_weight, skill_mastery_level, skill_feature_rank) VALUES
     ('d0000001-0000-0000-0000-000000000001', 'b0000001-0000-0000-0000-000000000010', 10, 5, 1), -- Clean Architecture (Rank 1)
@@ -473,7 +586,7 @@ INSERT INTO projects_skills (project_id, skill_id, skill_relevance_weight, skill
 ON CONFLICT (project_id, skill_id) DO NOTHING;
 
 --------------------------------------------------------------------------------
--- 8.3 EXPERIENCES <-> TECHNOLOGIES & SKILLS
+-- 8.4 EXPERIENCES <-> TECHNOLOGIES & SKILLS
 --------------------------------------------------------------------------------
 INSERT INTO experiences_technologies (experience_id, technology_id, tech_relevance_weight, tech_mastery_level) VALUES
     ('e0000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000001', 10, 5), -- Go
@@ -494,7 +607,7 @@ INSERT INTO experiences_skills (experience_id, skill_id, skill_relevance_weight,
 ON CONFLICT (experience_id, skill_id) DO NOTHING;
 
 --------------------------------------------------------------------------------
--- 8.4 EDUCATIONS <-> TECHNOLOGIES & SKILLS
+-- 8.5 EDUCATIONS <-> TECHNOLOGIES & SKILLS
 --------------------------------------------------------------------------------
 INSERT INTO educations_technologies (education_id, technology_id, tech_relevance_weight) VALUES
     ('f0000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000004', 9),  -- SQL
@@ -512,7 +625,7 @@ INSERT INTO educations_skills (education_id, skill_id, skill_relevance_weight) V
 ON CONFLICT (education_id, skill_id) DO NOTHING;
 
 --------------------------------------------------------------------------------
--- 8.5 CERTIFICATIONS <-> TECHNOLOGIES & SKILLS
+-- 8.6 CERTIFICATIONS <-> TECHNOLOGIES & SKILLS
 --------------------------------------------------------------------------------
 INSERT INTO certifications_technologies (certification_id, technology_id, tech_relevance_weight) VALUES
     ('c7000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000027', 10), -- AWS
@@ -529,55 +642,83 @@ INSERT INTO certifications_skills (certification_id, skill_id, skill_relevance_w
 ON CONFLICT (certification_id, skill_id) DO NOTHING;
 
 --------------------------------------------------------------------------------
--- 8.6 CAREER PATHS <-> PRIORITIZED TECHNOLOGIES, SKILLS & PINNED PROJECTS
+-- 8.7 PROFESSIONAL PILLARS <-> TECHNOLOGIES, SKILLS & PINNED PROJECTS
 --------------------------------------------------------------------------------
--- Alex Career Path 1: Backend Systems Architect
-INSERT INTO career_paths_technologies (career_path_id, technology_id, importance_weight) VALUES
+-- Alex Pillar 1: Backend & Distributed Systems
+INSERT INTO pillars_technologies (pillar_id, technology_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000001', 10), -- Go
     ('e7000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000020', 10), -- PostgreSQL
-    ('e7000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000021', 8),  -- Redis
-    ('e7000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000026', 8)   -- Kubernetes
-ON CONFLICT (career_path_id, technology_id) DO NOTHING;
+    ('e7000001-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000021', 8)   -- Redis
+ON CONFLICT (pillar_id, technology_id) DO NOTHING;
 
-INSERT INTO career_paths_skills (career_path_id, skill_id, importance_weight) VALUES
+INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000001', 'b0000001-0000-0000-0000-000000000010', 10), -- Clean Architecture
     ('e7000001-0000-0000-0000-000000000001', 'b0000001-0000-0000-0000-000000000012', 9)   -- Microservices
-ON CONFLICT (career_path_id, skill_id) DO NOTHING;
+ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO career_paths_projects (career_path_id, project_id, sort_order, is_pinned) VALUES
-    ('e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE),
-    ('e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000002', 2.0, TRUE)
-ON CONFLICT (career_path_id, project_id) DO NOTHING;
+INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 10),
+    ('e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000002', 2.0, TRUE, 10)
+ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
--- Alex Career Path 2: Full-Stack Engineering Lead
-INSERT INTO career_paths_technologies (career_path_id, technology_id, importance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000011', 10), -- SvelteKit
-    ('e7000001-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000002', 10), -- TypeScript
-    ('e7000001-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000001', 9)   -- Go
-ON CONFLICT (career_path_id, technology_id) DO NOTHING;
+-- Alex Pillar 2: Cloud Infrastructure & Automation
+INSERT INTO pillars_technologies (pillar_id, technology_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000025', 10), -- Docker
+    ('e7000001-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000026', 10), -- Kubernetes
+    ('e7000001-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000027', 9)   -- AWS
+ON CONFLICT (pillar_id, technology_id) DO NOTHING;
 
-INSERT INTO career_paths_skills (career_path_id, skill_id, importance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000002', 'b0000001-0000-0000-0000-000000000001', 10), -- Technical Leadership
-    ('e7000001-0000-0000-0000-000000000002', 'b0000001-0000-0000-0000-000000000006', 9)   -- Scrum
-ON CONFLICT (career_path_id, skill_id) DO NOTHING;
+INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000002', 'b0000001-0000-0000-0000-000000000011', 10)  -- CI/CD Pipelines
+ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO career_paths_projects (career_path_id, project_id, sort_order, is_pinned) VALUES
-    ('e7000001-0000-0000-0000-000000000002', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE),
-    ('e7000001-0000-0000-0000-000000000002', 'd0000001-0000-0000-0000-000000000004', 2.0, TRUE)
-ON CONFLICT (career_path_id, project_id) DO NOTHING;
+INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000002', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 8)
+ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
--- Sarah Career Path: Design Technologist
-INSERT INTO career_paths_technologies (career_path_id, technology_id, importance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000035', 10), -- Figma
-    ('e7000001-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000012', 10), -- Svelte
-    ('e7000001-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000018', 9)   -- Tailwind CSS
-ON CONFLICT (career_path_id, technology_id) DO NOTHING;
+-- Alex Pillar 3: Full-Stack Product Engineering
+INSERT INTO pillars_technologies (pillar_id, technology_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000011', 10), -- SvelteKit
+    ('e7000001-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000002', 10), -- TypeScript
+    ('e7000001-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000001', 8)   -- Go
+ON CONFLICT (pillar_id, technology_id) DO NOTHING;
 
-INSERT INTO career_paths_skills (career_path_id, skill_id, importance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000003', 'b0000001-0000-0000-0000-000000000016', 10), -- Design Systems
-    ('e7000001-0000-0000-0000-000000000003', 'b0000001-0000-0000-0000-000000000014', 10)  -- UI/UX Design
-ON CONFLICT (career_path_id, skill_id) DO NOTHING;
+INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000003', 'b0000001-0000-0000-0000-000000000001', 10), -- Technical Leadership
+    ('e7000001-0000-0000-0000-000000000003', 'b0000001-0000-0000-0000-000000000006', 9)   -- Scrum
+ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO career_paths_projects (career_path_id, project_id, sort_order, is_pinned) VALUES
-    ('e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE)
-ON CONFLICT (career_path_id, project_id) DO NOTHING;
+INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 9),
+    ('e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000004', 2.0, TRUE, 10)
+ON CONFLICT (pillar_id, project_id) DO NOTHING;
+
+-- Sarah Pillar 1: UI/UX & Design Systems
+INSERT INTO pillars_technologies (pillar_id, technology_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000004', 'a0000001-0000-0000-0000-000000000035', 10), -- Figma
+    ('e7000001-0000-0000-0000-000000000004', 'a0000001-0000-0000-0000-000000000018', 9)   -- Tailwind CSS
+ON CONFLICT (pillar_id, technology_id) DO NOTHING;
+
+INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000004', 'b0000001-0000-0000-0000-000000000016', 10), -- Design Systems
+    ('e7000001-0000-0000-0000-000000000004', 'b0000001-0000-0000-0000-000000000014', 10)  -- UI/UX Design
+ON CONFLICT (pillar_id, skill_id) DO NOTHING;
+
+INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000004', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 10)
+ON CONFLICT (pillar_id, project_id) DO NOTHING;
+
+-- Sarah Pillar 2: Creative Frontend Engineering
+INSERT INTO pillars_technologies (pillar_id, technology_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000005', 'a0000001-0000-0000-0000-000000000012', 10), -- Svelte
+    ('e7000001-0000-0000-0000-000000000005', 'a0000001-0000-0000-0000-000000000002', 10), -- TypeScript
+    ('e7000001-0000-0000-0000-000000000005', 'a0000001-0000-0000-0000-000000000018', 9)   -- Tailwind CSS
+ON CONFLICT (pillar_id, technology_id) DO NOTHING;
+
+INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000005', 'b0000001-0000-0000-0000-000000000014', 10)  -- UI/UX Design
+ON CONFLICT (pillar_id, skill_id) DO NOTHING;
+
+INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('e7000001-0000-0000-0000-000000000005', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 9)
+ON CONFLICT (pillar_id, project_id) DO NOTHING;

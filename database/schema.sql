@@ -39,6 +39,10 @@ CREATE DOMAIN slug_type AS TEXT
 CREATE DOMAIN valid_text_type AS TEXT
     CONSTRAINT name_not_empty CHECK (trim(VALUE) <> '');
 
+-- Visibility level validation (Public, unlisted via token, or private/confidential)
+CREATE DOMAIN visibility_type AS TEXT
+    CONSTRAINT valid_visibility_level CHECK (VALUE IN ('public', 'unlisted', 'private'));
+
 
 -- =============================================================================
 -- SECTION 3: UTILITY FUNCTIONS & PROCEDURES
@@ -295,10 +299,11 @@ CREATE TABLE IF NOT EXISTS projects (
     is_current   BOOLEAN DEFAULT FALSE NOT NULL,
 
     -- Hierarchy & Display Configuration
-    project_type TEXT NOT NULL DEFAULT 'component'
-                 CONSTRAINT valid_project_type CHECK (project_type IN ('system', 'component', 'milestone')),
-    display_mode TEXT NOT NULL DEFAULT 'public_standalone'
-                 CONSTRAINT valid_display_mode CHECK (display_mode IN ('public_standalone', 'nested_only', 'archived')),
+    project_type     TEXT NOT NULL DEFAULT 'component'
+                     CONSTRAINT valid_project_type CHECK (project_type IN ('system', 'component', 'milestone')),
+    display_mode     TEXT NOT NULL DEFAULT 'public_standalone'
+                     CONSTRAINT valid_display_mode CHECK (display_mode IN ('public_standalone', 'nested_only', 'archived')),
+    visibility_level visibility_type NOT NULL DEFAULT 'public',
 
     -- Display Order (Fractional Indexing for Drag & Drop) & Dynamic Raw Data
     sort_order   DOUBLE PRECISION NOT NULL DEFAULT 0.0,
@@ -377,6 +382,7 @@ CREATE TABLE IF NOT EXISTS publications (
     publication_date DATE NOT NULL,
     url              url_type,
     description      TEXT,
+    visibility_level visibility_type NOT NULL DEFAULT 'public',
     sort_order       DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     created_at       TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at       TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -436,33 +442,62 @@ CREATE TRIGGER update_languages_updated_at
 
 
 --------------------------------------------------------------------------------
--- 6.7 CAREER PATHS TABLE (Target Profiles & Specializations)
+-- 6.7 PROFESSIONAL PILLARS TABLE (Modular Competency Building Blocks)
 --------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS career_paths (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    title       valid_text_type NOT NULL, -- e.g. 'Senior Backend Engineer'
-    slug        slug_type NOT NULL,       -- e.g. 'senior-backend-engineer'
-    summary     TEXT,
-    is_primary  BOOLEAN DEFAULT FALSE NOT NULL,
-    is_public   BOOLEAN DEFAULT TRUE NOT NULL,
-    sort_order  DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    created_at  TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at  TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+CREATE TABLE IF NOT EXISTS professional_pillars (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title            valid_text_type NOT NULL, -- e.g. 'Design Engineering (UI/UX + Frontend)'
+    slug             slug_type NOT NULL,       -- e.g. 'design-engineering'
+    summary          TEXT,
+    visibility_level visibility_type NOT NULL DEFAULT 'public',
+    sort_order       DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    created_at       TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at       TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
-    -- A user cannot have duplicate career path slugs (e.g. two '/backend-engineer' urls)
-    CONSTRAINT unique_user_career_path_slug UNIQUE (user_id, slug)
+    -- A user cannot have duplicate pillar slugs (e.g. two '/design-engineering' urls)
+    CONSTRAINT unique_user_pillar_slug UNIQUE (user_id, slug)
 );
 
-CREATE INDEX IF NOT EXISTS career_paths_user_sort_idx ON career_paths(user_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS professional_pillars_user_sort_idx ON professional_pillars(user_id, sort_order ASC);
 
--- Guarantees that a user can have at most one primary career path profile
-CREATE UNIQUE INDEX IF NOT EXISTS unique_primary_career_path_per_user 
-ON career_paths (user_id) 
+CREATE TRIGGER update_professional_pillars_updated_at
+    BEFORE UPDATE ON professional_pillars
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+
+--------------------------------------------------------------------------------
+-- 6.8 MASTER CAREER PATHS TABLE (Composable Multi-Pillar Apex Profiles)
+--------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS master_career_paths (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title            valid_text_type NOT NULL, -- e.g. 'Hybrid Systems & Product Engineer'
+    slug             slug_type NOT NULL,       -- e.g. 'hybrid-systems-product-engineer'
+    headline         valid_text_type,          -- e.g. 'Bridging distributed backend systems with high-craft product design'
+    summary          TEXT,
+    is_primary       BOOLEAN DEFAULT FALSE NOT NULL,
+    visibility_level visibility_type NOT NULL DEFAULT 'public',
+    share_token      UUID DEFAULT gen_random_uuid() NOT NULL, -- For private unlisted recruiter sharing
+    sort_order       DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    created_at       TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at       TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+
+    -- A user cannot have duplicate master career path slugs
+    CONSTRAINT unique_user_master_career_path_slug UNIQUE (user_id, slug)
+);
+
+CREATE INDEX IF NOT EXISTS master_career_paths_user_sort_idx ON master_career_paths(user_id, sort_order ASC);
+CREATE INDEX IF NOT EXISTS idx_master_career_paths_share_token ON master_career_paths(share_token);
+
+-- Guarantees that a user can have at most one primary master career path profile
+CREATE UNIQUE INDEX IF NOT EXISTS unique_primary_master_career_path_per_user 
+ON master_career_paths (user_id) 
 WHERE is_primary = TRUE;
 
-CREATE TRIGGER update_career_paths_updated_at
-    BEFORE UPDATE ON career_paths
+CREATE TRIGGER update_master_career_paths_updated_at
+    BEFORE UPDATE ON master_career_paths
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
@@ -616,88 +651,122 @@ CREATE TRIGGER update_projects_skills_updated_at
 
 
 --------------------------------------------------------------------------------
--- 7.5 CAREER PATH <-> TECHNOLOGIES JUNCTION TABLE
+-- 7.5 MASTER CAREER PATH <-> PROFESSIONAL PILLARS COMPOSABLE JUNCTION (M:N)
 --------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS career_paths_technologies (
-    career_path_id         UUID NOT NULL REFERENCES career_paths(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS master_paths_pillars (
+    master_career_path_id  UUID NOT NULL REFERENCES master_career_paths(id) ON DELETE CASCADE,
+    pillar_id              UUID NOT NULL REFERENCES professional_pillars(id) ON DELETE CASCADE,
+
+    -- Relative emphasis of this pillar within the master career path (1-10 scale)
+    emphasis_weight        INT NOT NULL DEFAULT 5
+                           CONSTRAINT valid_master_pillar_emphasis CHECK (emphasis_weight BETWEEN 1 AND 10),
+
+    -- Display ordering within the hybrid profile
+    sort_order             DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+
+    -- Audit and Debugging
+    created_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+
+    PRIMARY KEY (master_career_path_id, pillar_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_master_paths_pillars_pillar_id 
+ON master_paths_pillars (pillar_id);
+
+CREATE TRIGGER update_master_paths_pillars_updated_at
+    BEFORE UPDATE ON master_paths_pillars
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+
+--------------------------------------------------------------------------------
+-- 7.6 PROFESSIONAL PILLAR <-> TECHNOLOGIES JUNCTION TABLE
+--------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS pillars_technologies (
+    pillar_id              UUID NOT NULL REFERENCES professional_pillars(id) ON DELETE CASCADE,
     technology_id          UUID NOT NULL REFERENCES technologies(id) ON DELETE CASCADE,
 
-    -- Target importance of this technology for this path (1-10 scale)
+    -- Target importance of this technology for this pillar (1-10 scale)
     importance_weight      INT NOT NULL DEFAULT 5
-                           CONSTRAINT valid_path_tech_weight CHECK (importance_weight BETWEEN 1 AND 10),
+                           CONSTRAINT valid_pillar_tech_weight CHECK (importance_weight BETWEEN 1 AND 10),
 
     -- Audit and Debugging
     created_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
-    PRIMARY KEY (career_path_id, technology_id)
+    PRIMARY KEY (pillar_id, technology_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_career_paths_technologies_tech_id 
-ON career_paths_technologies (technology_id);
+CREATE INDEX IF NOT EXISTS idx_pillars_technologies_tech_id 
+ON pillars_technologies (technology_id);
 
-CREATE TRIGGER update_career_paths_technologies_updated_at
-    BEFORE UPDATE ON career_paths_technologies
+CREATE TRIGGER update_pillars_technologies_updated_at
+    BEFORE UPDATE ON pillars_technologies
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
 
 --------------------------------------------------------------------------------
--- 7.6 CAREER PATH <-> SKILLS JUNCTION TABLE
+-- 7.7 PROFESSIONAL PILLAR <-> SKILLS JUNCTION TABLE
 --------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS career_paths_skills (
-    career_path_id         UUID NOT NULL REFERENCES career_paths(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS pillars_skills (
+    pillar_id              UUID NOT NULL REFERENCES professional_pillars(id) ON DELETE CASCADE,
     skill_id               UUID NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
 
-    -- Target importance of this skill for this path (1-10 scale)
+    -- Target importance of this skill for this pillar (1-10 scale)
     importance_weight      INT NOT NULL DEFAULT 5
-                           CONSTRAINT valid_path_skill_weight CHECK (importance_weight BETWEEN 1 AND 10),
+                           CONSTRAINT valid_pillar_skill_weight CHECK (importance_weight BETWEEN 1 AND 10),
 
     -- Audit and Debugging
     created_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
-    PRIMARY KEY (career_path_id, skill_id)
+    PRIMARY KEY (pillar_id, skill_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_career_paths_skills_skill_id 
-ON career_paths_skills (skill_id);
+CREATE INDEX IF NOT EXISTS idx_pillars_skills_skill_id 
+ON pillars_skills (skill_id);
 
-CREATE TRIGGER update_career_paths_skills_updated_at
-    BEFORE UPDATE ON career_paths_skills
+CREATE TRIGGER update_pillars_skills_updated_at
+    BEFORE UPDATE ON pillars_skills
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
 
 --------------------------------------------------------------------------------
--- 7.7 CAREER PATH <-> PROJECTS PINNED/FEATURED JUNCTION TABLE
+-- 7.8 PROFESSIONAL PILLAR <-> PROJECTS HIGHLIGHTED/PINNED JUNCTION TABLE
 --------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS career_paths_projects (
-    career_path_id         UUID NOT NULL REFERENCES career_paths(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS pillars_projects (
+    pillar_id              UUID NOT NULL REFERENCES professional_pillars(id) ON DELETE CASCADE,
     project_id             UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
 
-    -- Specific ordering & pinning for this career path profile
+    -- Specific ordering & pinning for this competency pillar
     sort_order             DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     is_pinned              BOOLEAN DEFAULT FALSE NOT NULL,
 
+    -- Relevance of project evidence to this specific pillar (1-10 scale)
+    relevance_weight       INT NOT NULL DEFAULT 5
+                           CONSTRAINT valid_pillar_project_relevance CHECK (relevance_weight BETWEEN 1 AND 10),
+
     -- Audit and Debugging
     created_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at             TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
 
-    PRIMARY KEY (career_path_id, project_id)
+    PRIMARY KEY (pillar_id, project_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_career_paths_projects_project_id 
-ON career_paths_projects (project_id);
+CREATE INDEX IF NOT EXISTS idx_pillars_projects_project_id 
+ON pillars_projects (project_id);
 
-CREATE TRIGGER update_career_paths_projects_updated_at
-    BEFORE UPDATE ON career_paths_projects
+CREATE TRIGGER update_pillars_projects_updated_at
+    BEFORE UPDATE ON pillars_projects
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
 
 --------------------------------------------------------------------------------
--- 7.8 EDUCATION <-> TECHNOLOGIES JUNCTION TABLE
+-- 7.9 EDUCATION <-> TECHNOLOGIES JUNCTION TABLE
 --------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS educations_technologies (
     education_id           UUID NOT NULL REFERENCES educations(id) ON DELETE CASCADE,
@@ -724,7 +793,7 @@ CREATE TRIGGER update_educations_technologies_updated_at
 
 
 --------------------------------------------------------------------------------
--- 7.9 EDUCATION <-> SKILLS JUNCTION TABLE
+-- 7.10 EDUCATION <-> SKILLS JUNCTION TABLE
 --------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS educations_skills (
     education_id           UUID NOT NULL REFERENCES educations(id) ON DELETE CASCADE,
@@ -751,7 +820,7 @@ CREATE TRIGGER update_educations_skills_updated_at
 
 
 --------------------------------------------------------------------------------
--- 7.10 CERTIFICATION <-> TECHNOLOGIES JUNCTION TABLE
+-- 7.11 CERTIFICATION <-> TECHNOLOGIES JUNCTION TABLE
 --------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS certifications_technologies (
     certification_id       UUID NOT NULL REFERENCES certifications(id) ON DELETE CASCADE,
@@ -778,7 +847,7 @@ CREATE TRIGGER update_certifications_technologies_updated_at
 
 
 --------------------------------------------------------------------------------
--- 7.11 CERTIFICATION <-> SKILLS JUNCTION TABLE
+-- 7.12 CERTIFICATION <-> SKILLS JUNCTION TABLE
 --------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS certifications_skills (
     certification_id       UUID NOT NULL REFERENCES certifications(id) ON DELETE CASCADE,
