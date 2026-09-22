@@ -95,6 +95,20 @@ Execute the constraint and query validation test suite:
 make db-test
 ```
 
+### 5. Access pgAdmin (Browser Database GUI)
+
+A containerized instance of pgAdmin 4 runs alongside PostgreSQL:
+- **URL**: [http://localhost:5050](http://localhost:5050)
+- **Email**: `admin@careergraph.com`
+- **Password**: `admin`
+
+To connect to your PostgreSQL instance inside pgAdmin:
+- **Host name / address**: `postgres` (or `host.docker.internal`)
+- **Port**: `5432`
+- **Maintenance database**: `career_db`
+- **Username**: `postgres`
+- **Password**: `postgres`
+
 ---
 
 ## 🛠️ Available Make Commands
@@ -102,9 +116,10 @@ make db-test
 | Command | Description |
 | :--- | :--- |
 | `make help` | Displays list of available commands |
-| `make docker-up` | Starts the PostgreSQL 18 container in background |
-| `make docker-down` | Stops the container and cleans up volumes |
-| `make docker-logs` | Tails PostgreSQL 18 container logs |
+| `make docker-up` | Starts PostgreSQL 18 and pgAdmin containers in background |
+| `make docker-down` | Stops containers and cleans up volumes |
+| `make docker-logs` | Tails container logs |
+| `make pgadmin-up` | Starts pgAdmin container |
 | `make db-up` | Applies forward migrations (`000001_init_schema.up.sql`) |
 | `make db-down` | Reverts schema (`000001_init_schema.down.sql`) |
 | `make db-seed` | Seeds catalogs and sample user profiles |

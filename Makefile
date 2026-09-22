@@ -12,14 +12,17 @@ help: ## Show this help message
 	@echo "Available commands:"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-docker-up: ## Start PostgreSQL 18 container in background
-	docker compose up -d postgres
+docker-up: ## Start PostgreSQL 18 and pgAdmin containers in background
+	docker compose up -d
 
-docker-down: ## Stop PostgreSQL 18 container and remove volumes
+docker-down: ## Stop containers and remove volumes
 	docker compose down -v
 
-docker-logs: ## View PostgreSQL 18 container logs
-	docker compose logs -f postgres
+docker-logs: ## View container logs
+	docker compose logs -f
+
+pgadmin-up: ## Start pgAdmin container
+	docker compose up -d pgadmin
 
 db-up: ## Apply initial schema migration (UP)
 	@chmod +x scripts/db.sh && ./scripts/db.sh up
