@@ -10,17 +10,31 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
+      # Schema is managed by golang-migrate (`make db-up`), not by initdb scripts.
       - postgres_data:/var/lib/postgresql
-      - ./database/migrations:/docker-entrypoint-initdb.d/01-migrations:ro
-      - ./database/seeds:/docker-entrypoint-initdb.d/02-seeds:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-career_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  # One-shot migration runner: `docker compose run --rm migrate up` (wrapped by `make db-up`).
+  # Under the "tools" profile so `docker compose up` does not start it.
+  migrate:
+    image: migrate/migrate:v4.18.3
+    profiles: ["tools"]
+    volumes:
+      - ./database/migrations:/migrations
+    entrypoint:
+      - migrate
+      - -path=/migrations
+      - -database=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-career_db}?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   pgadmin:
-    image: dpage/pgadmin4:latest
+    image: dpage/pgadmin4:9.8
     container_name: career-graph-pgadmin
     restart: unless-stopped
     environment:

@@ -1,8 +1,13 @@
 -- =============================================================================
--- CAREER DATABASE CONSOLIDATED SCHEMA SNAPSHOT (v1.0)
+-- MIGRATION 000001: INITIAL CAREER SCHEMA (UP)
 -- Schema: career
--- Database Engine: PostgreSQL (v13+)
+-- Database Engine: PostgreSQL 18
+-- Applied by golang-migrate (`make db-up`). Never edit a migration that has
+-- been applied anywhere you care about: add a new numbered migration instead.
 -- =============================================================================
+
+-- Run the whole migration atomically: any error rolls back every statement.
+BEGIN;
 
 -- =============================================================================
 -- SECTION 1: SCHEMA & EXTENSION INITIALIZATION
@@ -10,8 +15,9 @@
 
 CREATE SCHEMA IF NOT EXISTS career;
 
--- Set search path to simplify notation and remove redundant schema prefixes
-SET search_path TO career, public;
+-- Set search path for this transaction only (reverts at COMMIT, so it cannot
+-- leak into golang-migrate's own bookkeeping on the same connection)
+SET LOCAL search_path TO career, public;
 
 -- Ensure pgcrypto is available for UUID generation & cryptographic utilities
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -871,3 +877,5 @@ CREATE TRIGGER update_certifications_skills_updated_at
     BEFORE UPDATE ON certifications_skills
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
+
+COMMIT;

@@ -24,16 +24,16 @@ A **Professional Graph API & Multi-Profile Portfolio Platform** designed to repl
 ```text
 career-graph-platform/
 ├── database/                   # 🗄️ PostgreSQL database management
-│   ├── migrations/             # Schema versioning (up / down DDL)
+│   ├── migrations/             # Versioned up/down migrations (golang-migrate) — the schema source of truth
 │   ├── queries/                # Analytical & operational SQL queries
 │   ├── seeds/                  # Master skill/tech catalogs & demo profiles
 │   ├── tests/                  # Automated pure-SQL test suites
-│   └── schema.sql              # Consolidated schema definition
+│   └── schema.sql              # GENERATED snapshot (`make db-schema-dump`) — never edit by hand
 ├── docs/                       # 📚 Architecture & system documentation
 │   └── DATABASE_ARCHITECTURE.md# Schema specifications, CTE recipes & data dictionary
 ├── scripts/                    # 🛠️ Utility and automation scripts
-│   └── db.sh                   # Database migration, seed, and test runner
-├── docker-compose.yml          # PostgreSQL 18 local container service
+│   └── db.sh                   # Migration, seed, test & schema-dump runner (all via Docker)
+├── docker-compose.yml          # PostgreSQL 18, pgAdmin & golang-migrate services
 ├── Makefile                    # Task runner for common operations
 ├── PROJECT_STATE_AND_HANDOVER.md # Context & future architectural roadmap
 └── .env.example                # Environment variables template
@@ -46,8 +46,9 @@ career-graph-platform/
 ### Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) & Docker Compose
-- `psql` (PostgreSQL client CLI, optional if running commands inside container)
 - `make`
+
+No local `psql` or `migrate` install is needed: migrations run in the `migrate/migrate` container and seeds/tests run `psql` inside the Postgres container.
 
 ### 1. Configure Environment
 
@@ -77,7 +78,7 @@ make docker-up
 Apply schema migrations and load the master technology/skill catalogs along with sample profiles:
 
 ```bash
-make db-up    # Runs 000001_init_schema.up.sql
+make db-up    # Applies all pending migrations (golang-migrate, tracked in public.schema_migrations)
 make db-seed  # Populates tech/skill catalogs and demo profiles
 ```
 
@@ -109,6 +110,14 @@ To connect to your PostgreSQL instance inside pgAdmin:
 - **Username**: `postgres`
 - **Password**: `postgres`
 
+### 6. Changing the Schema
+
+1. `make db-new name=add_outcomes` creates `00000N_add_outcomes.up.sql` / `.down.sql`.
+2. Write the change in the `up` file and its exact reverse in the `down` file, each wrapped in `BEGIN; … COMMIT;` (use `SET LOCAL search_path TO career, public;` inside the transaction).
+3. `make db-up`, then `make db-test`, then `make db-schema-dump` and commit the regenerated `schema.sql` alongside the migration.
+
+If a migration fails, its transaction rolls back and golang-migrate marks that version *dirty*. Fix the file, run `make db-force v=<previous version>`, then `make db-up` again.
+
 ---
 
 ## 🛠️ Available Make Commands
@@ -120,8 +129,12 @@ To connect to your PostgreSQL instance inside pgAdmin:
 | `make docker-down` | Stops containers and cleans up volumes |
 | `make docker-logs` | Tails container logs |
 | `make pgadmin-up` | Starts pgAdmin container |
-| `make db-up` | Applies forward migrations (`000001_init_schema.up.sql`) |
-| `make db-down` | Reverts schema (`000001_init_schema.down.sql`) |
+| `make db-up` | Applies all pending migrations (golang-migrate) |
+| `make db-down` | Reverts **all** migrations (drops the `career` schema) |
+| `make db-version` | Shows the current migration version |
+| `make db-new name=<snake_case>` | Creates the next numbered `up`/`down` migration pair |
+| `make db-force v=<N>` | Clears a *dirty* state after a failed migration (marks version N clean) |
+| `make db-schema-dump` | Regenerates `database/schema.sql` from the live database |
 | `make db-seed` | Seeds catalogs and sample user profiles |
 | `make db-test` | Runs pure-SQL constraint & recursive CTE test suites |
 | `make db-reset` | Rebuilds database from scratch (`down` $\rightarrow$ `up` $\rightarrow$ `seed` $\rightarrow$ `test`) |
@@ -144,7 +157,7 @@ The platform uses PostgreSQL 18 as the core single source of truth:
   - `prevent_project_hierarchy_cycle()`: Trigger function executing recursive cycle detection to ensure acyclic project-to-subproject DAGs and bounded hierarchy depth.
   - Composite unique indexes and reverse B-Tree FK indexes on all 12 junction tables to eliminate cascade lock contention.
 
-For complete query patterns, ER diagrams, and recursive roll-up CTE recipes, see [docs/DATABASE_ARCHITECTURE.md](file:///Users/robin/dev/projects/career-graph-platform/docs/DATABASE_ARCHITECTURE.md).
+For complete query patterns, ER diagrams, and recursive roll-up CTE recipes, see [docs/DATABASE_ARCHITECTURE.md](docs/DATABASE_ARCHITECTURE.md).
 
 ---
 
@@ -152,4 +165,4 @@ For complete query patterns, ER diagrams, and recursive roll-up CTE recipes, see
 
 - **Backend API**: Go (Chi/Gin/Fiber) + `sqlc` for type-safe database access layer.
 - **Frontend Client**: SvelteKit / TypeScript / TailwindCSS with interactive graph visualizers (D3.js / SVG).
-- **Handover Details**: See [PROJECT_STATE_AND_HANDOVER.md](file:///Users/robin/dev/projects/career-graph-platform/PROJECT_STATE_AND_HANDOVER.md) for full project specifications and next milestones.
+- **Handover Details**: See [PROJECT_STATE_AND_HANDOVER.md](PROJECT_STATE_AND_HANDOVER.md) for full project specifications and next milestones.

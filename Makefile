@@ -2,11 +2,13 @@
 # CAREER GRAPH PLATFORM: DATABASE MAKEFILE (PostgreSQL 18)
 # =============================================================================
 
-.PHONY: help docker-up docker-down docker-logs db-up db-down db-seed db-test db-reset test
+.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test
 
 # Load environment variables if .env exists
 -include .env
 export
+
+DB := ./scripts/db.sh
 
 help: ## Show this help message
 	@echo "Available commands:"
@@ -15,7 +17,7 @@ help: ## Show this help message
 docker-up: ## Start PostgreSQL 18 and pgAdmin containers in background
 	docker compose up -d
 
-docker-down: ## Stop containers and remove volumes
+docker-down: ## Stop containers and remove volumes (deletes local data)
 	docker compose down -v
 
 docker-logs: ## View container logs
@@ -24,19 +26,31 @@ docker-logs: ## View container logs
 pgadmin-up: ## Start pgAdmin container
 	docker compose up -d pgadmin
 
-db-up: ## Apply initial schema migration (UP)
-	@chmod +x scripts/db.sh && ./scripts/db.sh up
+db-up: ## Apply all pending migrations (golang-migrate)
+	@$(DB) up
 
-db-down: ## Tear down database schema (DOWN)
-	@chmod +x scripts/db.sh && ./scripts/db.sh down
+db-down: ## Revert ALL migrations (drops the career schema)
+	@$(DB) down
+
+db-version: ## Show the current migration version
+	@$(DB) version
+
+db-force: ## Mark a dirty migration version as clean: make db-force v=1
+	@$(DB) force $(v)
+
+db-new: ## Create a new numbered migration pair: make db-new name=add_outcomes
+	@$(DB) new $(name)
 
 db-seed: ## Seed master catalogs & demo profiles
-	@chmod +x scripts/db.sh && ./scripts/db.sh seed
+	@$(DB) seed
 
 db-test: ## Run automated pure-SQL constraint & query test suites
-	@chmod +x scripts/db.sh && ./scripts/db.sh test
+	@$(DB) test
 
 test: db-test ## Alias for db-test
 
+db-schema-dump: ## Regenerate database/schema.sql from the live database
+	@$(DB) schema-dump
+
 db-reset: ## Rebuild database from scratch & run tests (DOWN -> UP -> SEED -> TEST)
-	@chmod +x scripts/db.sh && ./scripts/db.sh reset
+	@$(DB) reset
