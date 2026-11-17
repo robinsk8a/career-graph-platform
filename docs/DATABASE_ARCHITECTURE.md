@@ -187,43 +187,21 @@ WHERE u.username = :username;
 ```
 
 ### Recipe 2: Composable Master Career Path Competency Radar
-```sql
-SELECT 
-    mcp.title AS master_title,
-    pp.title AS pillar_title,
-    mpp.emphasis_weight,
-    COALESCE(ROUND(AVG(pt.tech_relevance_weight * pt.tech_mastery_level), 1), 0.0) AS raw_pillar_score,
-    COALESCE(ROUND((AVG(pt.tech_relevance_weight * pt.tech_mastery_level) * (mpp.emphasis_weight / 10.0)), 1), 0.0) AS weighted_composite_score,
-    COUNT(DISTINCT p.id) AS public_projects_count
-FROM career.master_career_paths mcp
-JOIN career.master_paths_pillars mpp ON mpp.master_career_path_id = mcp.id
-JOIN career.professional_pillars pp ON mpp.pillar_id = pp.id
-LEFT JOIN career.pillars_projects pp_proj ON pp_proj.pillar_id = pp.id
-LEFT JOIN career.projects p ON pp_proj.project_id = p.id AND p.visibility_level != 'private'
-LEFT JOIN career.projects_technologies pt ON pt.project_id = p.id
-WHERE mcp.id = :master_career_path_id
-GROUP BY mcp.title, pp.title, mpp.emphasis_weight, mpp.sort_order
-ORDER BY mpp.sort_order ASC;
-```
+Source: [`database/queries/career_path_scoring.sql`](../database/queries/career_path_scoring.sql) (recipe 3).
+
+Each pillar is scored on its **own** technologies only (`pillars_technologies`): the best evidence per technology on the pillar's non-private projects, averaged with the pillar's `importance_weight`, where technologies with no evidence count as 0. The result (0–50) is then weighted by the path's `emphasis_weight`.
 
 ### Recipe 3: Traverse Project Tree with Breadcrumbs & Privacy Shield
-```sql
-WITH RECURSIVE project_tree AS (
-    SELECT 
-        id, user_id, parent_id, title, project_type, sort_order, visibility_level,
-        1 AS depth, ARRAY[title] AS breadcrumbs
-    FROM career.projects
-    WHERE id = :root_project_id
+Source: [`database/queries/project_tree.sql`](../database/queries/project_tree.sql); bottom-up rollups in [`database/queries/tech_skill_rollups.sql`](../database/queries/tech_skill_rollups.sql).
 
-    UNION ALL
+Both take `:include_private` (`true` for the owner's dashboard, `false` for public and recruiter views). In public views the recursion **stops at private nodes**, so a private node cuts off its whole branch: its title never reaches a breadcrumb, and public sub-projects nested under it never surface.
 
-    SELECT 
-        c.id, c.user_id, c.parent_id, c.title, c.project_type, c.sort_order, c.visibility_level,
-        pt.depth + 1, pt.breadcrumbs || c.title
-    FROM career.projects c
-    JOIN project_tree pt ON c.parent_id = pt.id
-)
-SELECT * FROM project_tree 
-WHERE visibility_level != 'private'
-ORDER BY depth ASC, sort_order ASC;
-```
+### Scoring & privacy conventions
+These rules are shared by every scoring query and covered by [`database/tests/test_query_fixes.sql`](../database/tests/test_query_fixes.sql):
+
+* **Evidence** of one item on one project = relevance weight (1–10) × mastery (1–5), so 1–50.
+* **Unrated mastery** (`NULL`) counts as the neutral value 3 and is reported (`unrated_evidence_count`) instead of silently dropping out.
+* **Project counts** only include projects that actually carry the item.
+* **Private projects** never count in public or recruiter views.
+
+The query files are the single source of truth; this document describes them rather than copying them, so the two cannot drift apart.

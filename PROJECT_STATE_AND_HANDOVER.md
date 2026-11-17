@@ -23,16 +23,18 @@ This project is a **Professional Graph API & Multi-Profile Portfolio Platform** 
 
 ## 📂 2. Monorepo Folder Structure
 
+> Items marked `(planned)` do not exist in the repository yet; everything else does.
+
 ```text
 career-graph-platform/
 │
-├── .github/                      # CI/CD Workflows
+├── .github/                      # CI/CD Workflows (folder exists, workflows planned)
 │   └── workflows/
-│       ├── api-ci.yml            # Go tests, linter (golangci-lint), build
-│       ├── web-ci.yml            # SvelteKit build, type-check, vitest
-│       └── db-verify.yml         # Postgres migration validation
+│       ├── api-ci.yml            # (planned) Go tests, linter (golangci-lint), build
+│       ├── web-ci.yml            # (planned) SvelteKit build, type-check, vitest
+│       └── db-verify.yml         # (planned) Postgres migration validation
 │
-├── apps/                         # Independent Executables / Deployable Services
+├── apps/                         # (planned) Independent Executables / Deployable Services
 │   │
 │   ├── api/                      # ⚡ Backend API (Go 1.23+)
 │   │   ├── cmd/
@@ -68,22 +70,24 @@ career-graph-platform/
 │   │   ├── 000001_catalog_seeds.sql    # Standard Techs & Skills catalog
 │   │   └── 000002_demo_profile.sql     # Demo profiles with pillars & master paths
 │   ├── queries/                  # Raw SQL queries compiled by sqlc into Go
-│   │   ├── users.sql
-│   │   ├── projects.sql
+│   │   ├── users.sql                    # (planned)
+│   │   ├── projects.sql                 # (planned)
 │   │   ├── career_path_scoring.sql      # Recruiter scan & competency radar queries
-│   │   ├── tech_skill_rollups.sql       # Recursive tree rollups with privacy filters
-│   │   └── catalog.sql
-│   └── schema.sql                # Complete consolidated schema snapshot
+│   │   ├── project_tree.sql             # Recursive tree traversal with privacy cut-off
+│   │   ├── tech_skill_rollups.sql       # Recursive tree rollups with privacy cut-off
+│   │   └── catalog.sql                  # (planned)
+│   ├── tests/                    # Pure-SQL test suites (constraints, queries, query fixes)
+│   └── schema.sql                # GENERATED snapshot (make db-schema-dump), never edit by hand
 │
 ├── docs/                         # Architecture Documentation & Diagrams
 │   ├── DATABASE_ARCHITECTURE.md  # Schema specs, data dictionary, CTE query recipes
-│   ├── USER_JOURNEY.md           # 6-Stage end-to-end user lifecycle
-│   └── API_SPEC.md               # REST API endpoints & payload contracts
+│   ├── USER_JOURNEY.md           # (planned) 6-Stage end-to-end user lifecycle
+│   └── API_SPEC.md               # (planned) REST API endpoints & payload contracts
 │
 ├── scripts/                      # Local environment & CI scripts
 │   └── db.sh                     # Migration, seed, and test runner
 │
-├── docker-compose.yml            # Local orchestration (PostgreSQL 18 + API + Web)
+├── docker-compose.yml            # Local orchestration: PostgreSQL 18, pgAdmin, migrate (API + Web planned)
 ├── Makefile                      # Universal project CLI task runner
 ├── .env.example                  # Template environment variables
 ├── .gitignore

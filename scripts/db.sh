@@ -36,6 +36,7 @@ run_tests() {
     echo "🧪 Running Pure-SQL Automated Test Suites..."
     run_sql "database/tests/test_constraints.sql"
     run_sql "database/tests/test_queries.sql"
+    run_sql "database/tests/test_query_fixes.sql"
     echo "🎉 All database tests passed successfully!"
 }
 

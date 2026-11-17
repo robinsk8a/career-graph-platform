@@ -6,27 +6,42 @@
 --              2. Pillar-Level Skill Alignment (Domain Depth)
 --              3. Master Career Path Composite Rollup Scores (Cross-Discipline Radar)
 --              4. Recruiter "6-Second Scan" Executive Summary Card
+--
+-- Scoring conventions (shared by recipes 1-3):
+--   * Evidence of one item on one project = relevance_weight (1-10) x mastery (1-5),
+--     so a single piece of evidence scores 1-50.
+--   * Unrated mastery (NULL) counts as the neutral value 3 instead of vanishing.
+--     Recipes 1-2 report how many evidence rows were unrated so the UI can ask
+--     the user to rate them. (The neutral value moves to career.scoring_params
+--     when that table is introduced; see the Match System Tech Spec.)
+--   * Private projects never count (privacy shield).
+--   * Tests: database/tests/test_scoring_fixes.sql
 -- =============================================================================
 
 -- =============================================================================
 -- RECIPE 1: PILLAR TECHNOLOGY COMPETENCY SCORE
--- Calculates evidence score for technologies within a specific pillar,
--- honoring privacy thresholds (omits private projects in recruiter/public context).
+-- For each technology attached to a pillar, sums the user's evidence across all
+-- of their non-private projects and counts the projects that actually use it.
 -- =============================================================================
-SELECT 
+SELECT
     pp.id AS pillar_id,
     pp.title AS pillar_title,
     t.id AS technology_id,
     t.name AS technology_name,
     ptbl.importance_weight AS target_importance,
-    COALESCE(SUM(pt.tech_relevance_weight * pt.tech_mastery_level), 0) AS total_evidence_score,
-    COUNT(DISTINCT p.id) AS supporting_projects_count
+    COALESCE(SUM(pt.tech_relevance_weight * COALESCE(pt.tech_mastery_level, 3)), 0) AS total_evidence_score,
+    COUNT(DISTINCT pt.project_id) AS supporting_projects_count,
+    COUNT(pt.project_id) FILTER (WHERE pt.tech_mastery_level IS NULL) AS unrated_evidence_count
 FROM career.professional_pillars pp
 JOIN career.pillars_technologies ptbl ON ptbl.pillar_id = pp.id
 JOIN career.technologies t ON ptbl.technology_id = t.id
-LEFT JOIN career.projects p ON p.user_id = pp.user_id 
-    AND p.visibility_level != 'private' -- Privacy shield: omit private enterprise projects
-LEFT JOIN career.projects_technologies pt ON pt.project_id = p.id AND pt.technology_id = t.id
+LEFT JOIN (
+    career.projects_technologies pt
+    JOIN career.projects p
+      ON p.id = pt.project_id
+     AND p.visibility_level != 'private' -- Privacy shield: omit private enterprise projects
+) ON pt.technology_id = t.id
+ AND p.user_id = pp.user_id
 WHERE pp.id = :pillar_id
 GROUP BY pp.id, pp.title, t.id, t.name, ptbl.importance_weight
 ORDER BY target_importance DESC, total_evidence_score DESC;
@@ -34,22 +49,27 @@ ORDER BY target_importance DESC, total_evidence_score DESC;
 
 -- =============================================================================
 -- RECIPE 2: PILLAR SKILL COMPETENCY SCORE
--- Calculates evidence score for soft skills & methodologies within a pillar.
+-- Same as recipe 1 for soft skills & methodologies.
 -- =============================================================================
-SELECT 
+SELECT
     pp.id AS pillar_id,
     pp.title AS pillar_title,
     s.id AS skill_id,
     s.name AS skill_name,
     psbl.importance_weight AS target_importance,
-    COALESCE(SUM(ps.skill_relevance_weight * ps.skill_mastery_level), 0) AS total_evidence_score,
-    COUNT(DISTINCT p.id) AS supporting_projects_count
+    COALESCE(SUM(ps.skill_relevance_weight * COALESCE(ps.skill_mastery_level, 3)), 0) AS total_evidence_score,
+    COUNT(DISTINCT ps.project_id) AS supporting_projects_count,
+    COUNT(ps.project_id) FILTER (WHERE ps.skill_mastery_level IS NULL) AS unrated_evidence_count
 FROM career.professional_pillars pp
 JOIN career.pillars_skills psbl ON psbl.pillar_id = pp.id
 JOIN career.skills s ON psbl.skill_id = s.id
-LEFT JOIN career.projects p ON p.user_id = pp.user_id
-    AND p.visibility_level != 'private' -- Privacy shield
-LEFT JOIN career.projects_skills ps ON ps.project_id = p.id AND ps.skill_id = s.id
+LEFT JOIN (
+    career.projects_skills ps
+    JOIN career.projects p
+      ON p.id = ps.project_id
+     AND p.visibility_level != 'private' -- Privacy shield
+) ON ps.skill_id = s.id
+ AND p.user_id = pp.user_id
 WHERE pp.id = :pillar_id
 GROUP BY pp.id, pp.title, s.id, s.name, psbl.importance_weight
 ORDER BY target_importance DESC, total_evidence_score DESC;
@@ -57,38 +77,61 @@ ORDER BY target_importance DESC, total_evidence_score DESC;
 
 -- =============================================================================
 -- RECIPE 3: COMPOSITE MASTER CAREER PATH RADAR ROLLUP
--- Rolls up competency scores across all composed pillars weighted by emphasis_weight.
+-- Scores each pillar of a master career path on the pillar's OWN technologies:
+--   best evidence per pillar technology (from the pillar's non-private projects),
+--   averaged with the pillar's importance_weight; technologies with no evidence
+--   count as 0. Scale: 0-50. Then weighted by the path's emphasis_weight.
 -- Used to render the recruiter "Pillar Balance / Competency Radar" graph.
 -- =============================================================================
-SELECT 
+WITH pillar_tech_evidence AS (
+    SELECT
+        mpp.pillar_id,
+        ptl.technology_id,
+        ptl.importance_weight,
+        MAX(pt.tech_relevance_weight * COALESCE(pt.tech_mastery_level, 3)) AS best_evidence
+    FROM career.master_paths_pillars mpp
+    JOIN career.pillars_technologies ptl ON ptl.pillar_id = mpp.pillar_id
+    LEFT JOIN (
+        career.pillars_projects pp_proj
+        JOIN career.projects p
+          ON p.id = pp_proj.project_id
+         AND p.visibility_level != 'private'
+        JOIN career.projects_technologies pt ON pt.project_id = p.id
+    ) ON pp_proj.pillar_id = ptl.pillar_id
+     AND pt.technology_id = ptl.technology_id
+    WHERE mpp.master_career_path_id = :master_career_path_id
+    GROUP BY mpp.pillar_id, ptl.technology_id, ptl.importance_weight
+),
+pillar_scores AS (
+    SELECT
+        pillar_id,
+        SUM(importance_weight * COALESCE(best_evidence, 0))::numeric
+            / NULLIF(SUM(importance_weight), 0) AS raw_score
+    FROM pillar_tech_evidence
+    GROUP BY pillar_id
+)
+SELECT
     mcp.id AS master_career_path_id,
     mcp.title AS master_title,
     pp.id AS pillar_id,
     pp.title AS pillar_title,
     mpp.emphasis_weight,
     mpp.sort_order AS pillar_display_order,
-    COALESCE(
-        ROUND(
-            AVG(pt.tech_relevance_weight * pt.tech_mastery_level), 
-            1
-        ), 0.0
-    ) AS raw_pillar_score,
-    COALESCE(
-        ROUND(
-            (AVG(pt.tech_relevance_weight * pt.tech_mastery_level) * (mpp.emphasis_weight / 10.0)),
-            1
-        ), 0.0
-    ) AS weighted_composite_score,
-    COUNT(DISTINCT p.id) AS public_projects_count
+    ROUND(COALESCE(ps.raw_score, 0), 1) AS raw_pillar_score,
+    ROUND(COALESCE(ps.raw_score, 0) * (mpp.emphasis_weight / 10.0), 1) AS weighted_composite_score,
+    (
+        SELECT COUNT(*)
+        FROM career.pillars_projects x
+        JOIN career.projects p2
+          ON p2.id = x.project_id
+         AND p2.visibility_level != 'private'
+        WHERE x.pillar_id = pp.id
+    ) AS public_projects_count
 FROM career.master_career_paths mcp
 JOIN career.master_paths_pillars mpp ON mpp.master_career_path_id = mcp.id
 JOIN career.professional_pillars pp ON mpp.pillar_id = pp.id
-LEFT JOIN career.pillars_projects pp_proj ON pp_proj.pillar_id = pp.id
-LEFT JOIN career.projects p ON pp_proj.project_id = p.id 
-    AND p.visibility_level != 'private'
-LEFT JOIN career.projects_technologies pt ON pt.project_id = p.id
+LEFT JOIN pillar_scores ps ON ps.pillar_id = pp.id
 WHERE mcp.id = :master_career_path_id
-GROUP BY mcp.id, mcp.title, pp.id, pp.title, mpp.emphasis_weight, mpp.sort_order
 ORDER BY mpp.sort_order ASC;
 
 
@@ -97,7 +140,7 @@ ORDER BY mpp.sort_order ASC;
 -- Single fast query to render the hero profile card with primary title,
 -- verified pillar badges, and top 5 flagship technologies.
 -- =============================================================================
-SELECT 
+SELECT
     u.id AS user_id,
     u.full_name,
     u.username,
