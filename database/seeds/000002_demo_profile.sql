@@ -722,3 +722,25 @@ ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000005', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 9)
 ON CONFLICT (pillar_id, project_id) DO NOTHING;
+
+-- =============================================================================
+-- SECTION 9: EXPLICIT VISIBILITY
+-- Since migration 000002 new items default to 'private'. Demo content is
+-- published explicitly; Alex's confidential settlement engine stays private.
+-- =============================================================================
+UPDATE projects
+SET visibility_level = 'public'
+WHERE user_id IN ('c0000001-0000-0000-0000-000000000001', 'c0000001-0000-0000-0000-000000000002')
+  AND id <> 'd0000001-0000-0000-0000-000000000007';
+
+UPDATE publications
+SET visibility_level = 'public'
+WHERE user_id IN ('c0000001-0000-0000-0000-000000000001', 'c0000001-0000-0000-0000-000000000002');
+
+UPDATE professional_pillars
+SET visibility_level = 'public'
+WHERE user_id IN ('c0000001-0000-0000-0000-000000000001', 'c0000001-0000-0000-0000-000000000002');
+
+UPDATE master_career_paths
+SET visibility_level = 'public'
+WHERE user_id IN ('c0000001-0000-0000-0000-000000000001', 'c0000001-0000-0000-0000-000000000002');

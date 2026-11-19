@@ -1,37 +1,44 @@
 -- =============================================================================
--- CAREER DATABASE: QUERY FIXES TEST SUITE
+-- CAREER DATABASE: QUERY FIXES & AUDIENCE PRIVACY TEST SUITE
 -- Target Engine: PostgreSQL 18
 -- Description: Regression tests for the query files (issues 1-3 and 6 in the
---              Match System Tech Spec):
+--              Match System Tech Spec, and visibility model B):
 --              career_path_scoring.sql
---                1. Supporting project counts only count projects using the item
---                2. Unrated mastery (NULL) counts as neutral 3 and is reported
---                3. Pillar radar only scores the pillar's own technologies
---                4. Private projects never count, in every recipe
---              project_tree.sql and tech_skill_rollups.sql
---                5. In public views a private node cuts off its whole branch
---                6. The owner view (include_private = true) still sees everything
+--                - project counts only count projects using the item
+--                - unrated mastery (NULL) counts as neutral 3 and is reported
+--                - pillar radar only scores the pillar's own technologies
+--                - share_token is returned to the owner only
+--              project_tree.sql, tech_skill_rollups.sql
+--                - a node the audience cannot see cuts off its whole branch
+--              Every privacy rule is checked for all three audiences:
+--                owner  -> everything
+--                shared -> public + unlisted (share link)
+--                public -> public only
 --
--- Uses its own small fixture inside a transaction that is rolled back,
--- so it does not depend on (or change) the demo profile seeds.
+-- Uses its own fixture inside a transaction that is rolled back, so it does
+-- not depend on (or change) the demo seeds.
 --
--- NOTE: the queries below mirror the query files with psql variables replaced
--- by PL/pgSQL variables. If a query file changes, update the matching copy here.
+-- NOTE: the pg_temp functions below mirror the query files, with the psql
+-- variables (:audience, :pillar_id, ...) turned into function parameters.
+-- If a query file changes, update its mirror here.
 --
--- Fixture (one user, one pillar "Backend", one master path, emphasis 5):
+-- Scoring fixture (pillar "Backend Fixture", path emphasis 5, both public):
 --   Pillar technologies: Go (importance 10), TypeScript (4), SQL (6)
 --   Pillar skills:       Technical Leadership (importance 8)
---   P1 public : Go 9x5, CSS3 5x2, Figma 5x1, Technical Leadership 7xNULL
---   P2 public : TypeScript 8xNULL
---   P3 public : CSS3 6x3, Problem Solving 6x4   (not linked to the pillar)
---   P4 private: Go 10x5                          (linked to the pillar)
---   Pillar projects: P1, P2, P4
+--   P1 public  : Go 9x5, CSS3 5x2, Figma 5x1, Technical Leadership 7xNULL
+--   P2 public  : TypeScript 8xNULL
+--   P3 public  : CSS3 6x3, Problem Solving 6x4   (not linked to the pillar)
+--   P4 private : Go 10x5
+--   P6 unlisted: Go 6x4
+--   Pillar projects: P1, P2, P4, P6
+--   Hidden pillar "Secret Pillar" (private): Go (importance 10)
 --
--- Tree fixture (same user):
+-- Tree fixture:
 --   T1 public  (root, Node.js)
---   ├─ T2 public  (Python)
---   └─ T3 private (Docker)
---      └─ T4 public (Rust)     <- public node under a private parent
+--   |- T2 public   (Python)
+--   |- T6 unlisted (Svelte)
+--   `- T3 private  (Docker)
+--      `- T4 public (Rust)     <- visible node under a hidden parent
 --   T5 private (root, Bash)
 -- =============================================================================
 
@@ -49,7 +56,8 @@ INSERT INTO projects (id, user_id, title, start_date, visibility_level) VALUES
     ('f1000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'Fixture P1', '2024-01-01', 'public'),
     ('f1000000-0000-0000-0000-000000000002', 'f0000000-0000-0000-0000-000000000001', 'Fixture P2', '2024-02-01', 'public'),
     ('f1000000-0000-0000-0000-000000000003', 'f0000000-0000-0000-0000-000000000001', 'Fixture P3', '2024-03-01', 'public'),
-    ('f1000000-0000-0000-0000-000000000004', 'f0000000-0000-0000-0000-000000000001', 'Fixture P4', '2024-04-01', 'private');
+    ('f1000000-0000-0000-0000-000000000004', 'f0000000-0000-0000-0000-000000000001', 'Fixture P4', '2024-04-01', 'private'),
+    ('f1000000-0000-0000-0000-000000000006', 'f0000000-0000-0000-0000-000000000001', 'Fixture P6', '2024-06-01', 'unlisted');
 
 INSERT INTO projects_technologies (project_id, technology_id, tech_relevance_weight, tech_mastery_level) VALUES
     ('f1000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000001', 9, 5),     -- P1 Go
@@ -57,19 +65,22 @@ INSERT INTO projects_technologies (project_id, technology_id, tech_relevance_wei
     ('f1000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000035', 5, 1),     -- P1 Figma
     ('f1000000-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000002', 8, NULL),  -- P2 TypeScript (unrated)
     ('f1000000-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000009', 6, 3),     -- P3 CSS3
-    ('f1000000-0000-0000-0000-000000000004', 'a0000001-0000-0000-0000-000000000001', 10, 5);    -- P4 Go (private)
+    ('f1000000-0000-0000-0000-000000000004', 'a0000001-0000-0000-0000-000000000001', 10, 5),    -- P4 Go (private)
+    ('f1000000-0000-0000-0000-000000000006', 'a0000001-0000-0000-0000-000000000001', 6, 4);     -- P6 Go (unlisted)
 
 INSERT INTO projects_skills (project_id, skill_id, skill_relevance_weight, skill_mastery_level) VALUES
     ('f1000000-0000-0000-0000-000000000001', 'b0000001-0000-0000-0000-000000000001', 7, NULL),  -- P1 Technical Leadership (unrated)
     ('f1000000-0000-0000-0000-000000000003', 'b0000001-0000-0000-0000-000000000003', 6, 4);     -- P3 Problem Solving
 
-INSERT INTO professional_pillars (id, user_id, title, slug) VALUES
-    ('f2000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'Backend Fixture', 'backend-fixture');
+INSERT INTO professional_pillars (id, user_id, title, slug, visibility_level) VALUES
+    ('f2000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'Backend Fixture', 'backend-fixture', 'public'),
+    ('f2000000-0000-0000-0000-000000000002', 'f0000000-0000-0000-0000-000000000001', 'Secret Pillar', 'secret-pillar', 'private');
 
 INSERT INTO pillars_technologies (pillar_id, technology_id, importance_weight) VALUES
     ('f2000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000001', 10),  -- Go
     ('f2000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000002', 4),   -- TypeScript
-    ('f2000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000004', 6);   -- SQL (no evidence)
+    ('f2000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000004', 6),   -- SQL (no evidence)
+    ('f2000000-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000001', 10);  -- Secret Pillar: Go
 
 INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('f2000000-0000-0000-0000-000000000001', 'b0000001-0000-0000-0000-000000000001', 8);   -- Technical Leadership
@@ -77,19 +88,22 @@ INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
 INSERT INTO pillars_projects (pillar_id, project_id) VALUES
     ('f2000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000001'),
     ('f2000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000002'),
-    ('f2000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000004');
+    ('f2000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000004'),
+    ('f2000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000006');
 
-INSERT INTO master_career_paths (id, user_id, title, slug) VALUES
-    ('f3000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'Fixture Path', 'fixture-path');
+INSERT INTO master_career_paths (id, user_id, title, slug, is_primary, visibility_level) VALUES
+    ('f3000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', 'Fixture Path', 'fixture-path', TRUE, 'public');
 
 INSERT INTO master_paths_pillars (master_career_path_id, pillar_id, emphasis_weight) VALUES
-    ('f3000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-000000000001', 5);
+    ('f3000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-000000000001', 5),
+    ('f3000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-000000000002', 5);
 
 INSERT INTO projects (id, user_id, parent_id, title, start_date, visibility_level, project_type) VALUES
     ('f4000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', NULL, 'Tree T1 Public Root', '2025-01-01', 'public', 'system'),
     ('f4000000-0000-0000-0000-000000000005', 'f0000000-0000-0000-0000-000000000001', NULL, 'Tree T5 Private Root', '2025-01-01', 'private', 'system');
 INSERT INTO projects (id, user_id, parent_id, title, start_date, visibility_level, project_type) VALUES
     ('f4000000-0000-0000-0000-000000000002', 'f0000000-0000-0000-0000-000000000001', 'f4000000-0000-0000-0000-000000000001', 'Tree T2 Public Child', '2025-01-01', 'public', 'component'),
+    ('f4000000-0000-0000-0000-000000000006', 'f0000000-0000-0000-0000-000000000001', 'f4000000-0000-0000-0000-000000000001', 'Tree T6 Unlisted Child', '2025-01-01', 'unlisted', 'component'),
     ('f4000000-0000-0000-0000-000000000003', 'f0000000-0000-0000-0000-000000000001', 'f4000000-0000-0000-0000-000000000001', 'Tree T3 Secret Component', '2025-01-01', 'private', 'component');
 INSERT INTO projects (id, user_id, parent_id, title, start_date, visibility_level, project_type) VALUES
     ('f4000000-0000-0000-0000-000000000004', 'f0000000-0000-0000-0000-000000000001', 'f4000000-0000-0000-0000-000000000003', 'Tree T4 Public Grandchild', '2025-01-01', 'public', 'milestone');
@@ -97,38 +111,24 @@ INSERT INTO projects (id, user_id, parent_id, title, start_date, visibility_leve
 INSERT INTO projects_technologies (project_id, technology_id, tech_relevance_weight, tech_mastery_level) VALUES
     ('f4000000-0000-0000-0000-000000000001', 'a0000001-0000-0000-0000-000000000019', 8, 4),  -- T1 Node.js
     ('f4000000-0000-0000-0000-000000000002', 'a0000001-0000-0000-0000-000000000003', 7, 3),  -- T2 Python
+    ('f4000000-0000-0000-0000-000000000006', 'a0000001-0000-0000-0000-000000000012', 7, 4),  -- T6 Svelte (unlisted)
     ('f4000000-0000-0000-0000-000000000003', 'a0000001-0000-0000-0000-000000000025', 9, 4),  -- T3 Docker (private)
     ('f4000000-0000-0000-0000-000000000004', 'a0000001-0000-0000-0000-000000000005', 6, 2),  -- T4 Rust (under private)
     ('f4000000-0000-0000-0000-000000000005', 'a0000001-0000-0000-0000-000000000010', 5, 3);  -- T5 Bash (private root)
 
 -- -----------------------------------------------------------------------------
--- ASSERTIONS
+-- MIRRORS OF THE QUERY FILES (temporary functions, dropped by the ROLLBACK)
 -- -----------------------------------------------------------------------------
-DO $$
-DECLARE
-    v_pillar_id UUID := 'f2000000-0000-0000-0000-000000000001';
-    v_master_path_id UUID := 'f3000000-0000-0000-0000-000000000001';
-    v_tree_root UUID := 'f4000000-0000-0000-0000-000000000001';
-    v_private_root UUID := 'f4000000-0000-0000-0000-000000000005';
-    v_count INT;
-    v_slugs TEXT;
-    v_titles TEXT;
 
-    r RECORD;
-    passed_count INT := 0;
-    failed_count INT := 0;
-BEGIN
-    RAISE NOTICE '=======================================================';
-    RAISE NOTICE '🔍 STARTING QUERY FIXES ASSERTION SUITE';
-    RAISE NOTICE '=======================================================';
-
-    -- Recipe 1 results, per technology
-    CREATE TEMP TABLE r1 ON COMMIT DROP AS
+-- career_path_scoring.sql, recipe 1
+CREATE FUNCTION pg_temp.recipe1(aud TEXT, v_pillar_id UUID)
+RETURNS TABLE (slug TEXT, total_evidence_score BIGINT, supporting_projects_count BIGINT, unrated_evidence_count BIGINT)
+LANGUAGE sql AS $$
     SELECT
         t.slug,
-        COALESCE(SUM(pt.tech_relevance_weight * COALESCE(pt.tech_mastery_level, 3)), 0) AS total_evidence_score,
-        COUNT(DISTINCT pt.project_id) AS supporting_projects_count,
-        COUNT(pt.project_id) FILTER (WHERE pt.tech_mastery_level IS NULL) AS unrated_evidence_count
+        COALESCE(SUM(pt.tech_relevance_weight * COALESCE(pt.tech_mastery_level, 3)), 0),
+        COUNT(DISTINCT pt.project_id),
+        COUNT(pt.project_id) FILTER (WHERE pt.tech_mastery_level IS NULL)
     FROM career.professional_pillars pp
     JOIN career.pillars_technologies ptbl ON ptbl.pillar_id = pp.id
     JOIN career.technologies t ON ptbl.technology_id = t.id
@@ -136,19 +136,23 @@ BEGIN
         career.projects_technologies pt
         JOIN career.projects p
           ON p.id = pt.project_id
-         AND p.visibility_level != 'private'
+         AND (aud = 'owner' OR p.visibility_level = 'public' OR (aud = 'shared' AND p.visibility_level = 'unlisted'))
     ) ON pt.technology_id = t.id
      AND p.user_id = pp.user_id
     WHERE pp.id = v_pillar_id
-    GROUP BY t.slug;
+      AND (aud = 'owner' OR pp.visibility_level = 'public' OR (aud = 'shared' AND pp.visibility_level = 'unlisted'))
+    GROUP BY t.slug
+$$;
 
-    -- Recipe 2 results, per skill
-    CREATE TEMP TABLE r2 ON COMMIT DROP AS
+-- career_path_scoring.sql, recipe 2
+CREATE FUNCTION pg_temp.recipe2(aud TEXT, v_pillar_id UUID)
+RETURNS TABLE (slug TEXT, total_evidence_score BIGINT, supporting_projects_count BIGINT, unrated_evidence_count BIGINT)
+LANGUAGE sql AS $$
     SELECT
         s.slug,
-        COALESCE(SUM(ps.skill_relevance_weight * COALESCE(ps.skill_mastery_level, 3)), 0) AS total_evidence_score,
-        COUNT(DISTINCT ps.project_id) AS supporting_projects_count,
-        COUNT(ps.project_id) FILTER (WHERE ps.skill_mastery_level IS NULL) AS unrated_evidence_count
+        COALESCE(SUM(ps.skill_relevance_weight * COALESCE(ps.skill_mastery_level, 3)), 0),
+        COUNT(DISTINCT ps.project_id),
+        COUNT(ps.project_id) FILTER (WHERE ps.skill_mastery_level IS NULL)
     FROM career.professional_pillars pp
     JOIN career.pillars_skills psbl ON psbl.pillar_id = pp.id
     JOIN career.skills s ON psbl.skill_id = s.id
@@ -156,14 +160,18 @@ BEGIN
         career.projects_skills ps
         JOIN career.projects p
           ON p.id = ps.project_id
-         AND p.visibility_level != 'private'
+         AND (aud = 'owner' OR p.visibility_level = 'public' OR (aud = 'shared' AND p.visibility_level = 'unlisted'))
     ) ON ps.skill_id = s.id
      AND p.user_id = pp.user_id
     WHERE pp.id = v_pillar_id
-    GROUP BY s.slug;
+      AND (aud = 'owner' OR pp.visibility_level = 'public' OR (aud = 'shared' AND pp.visibility_level = 'unlisted'))
+    GROUP BY s.slug
+$$;
 
-    -- Recipe 3 results, per pillar
-    CREATE TEMP TABLE r3 ON COMMIT DROP AS
+-- career_path_scoring.sql, recipe 3
+CREATE FUNCTION pg_temp.recipe3(aud TEXT, v_master_career_path_id UUID)
+RETURNS TABLE (pillar_slug TEXT, raw_pillar_score NUMERIC, weighted_composite_score NUMERIC, visible_projects_count BIGINT)
+LANGUAGE sql AS $$
     WITH pillar_tech_evidence AS (
         SELECT
             mpp.pillar_id,
@@ -176,11 +184,11 @@ BEGIN
             career.pillars_projects pp_proj
             JOIN career.projects p
               ON p.id = pp_proj.project_id
-             AND p.visibility_level != 'private'
+             AND (aud = 'owner' OR p.visibility_level = 'public' OR (aud = 'shared' AND p.visibility_level = 'unlisted'))
             JOIN career.projects_technologies pt ON pt.project_id = p.id
         ) ON pp_proj.pillar_id = ptl.pillar_id
          AND pt.technology_id = ptl.technology_id
-        WHERE mpp.master_career_path_id = v_master_path_id
+        WHERE mpp.master_career_path_id = v_master_career_path_id
         GROUP BY mpp.pillar_id, ptl.technology_id, ptl.importance_weight
     ),
     pillar_scores AS (
@@ -192,238 +200,204 @@ BEGIN
         GROUP BY pillar_id
     )
     SELECT
-        pp.id AS pillar_id,
-        ROUND(COALESCE(ps.raw_score, 0), 1) AS raw_pillar_score,
-        ROUND(COALESCE(ps.raw_score, 0) * (mpp.emphasis_weight / 10.0), 1) AS weighted_composite_score,
+        pp.slug,
+        ROUND(COALESCE(ps.raw_score, 0), 1),
+        ROUND(COALESCE(ps.raw_score, 0) * (mpp.emphasis_weight / 10.0), 1),
         (
             SELECT COUNT(*)
             FROM career.pillars_projects x
             JOIN career.projects p2
               ON p2.id = x.project_id
-             AND p2.visibility_level != 'private'
+             AND (aud = 'owner' OR p2.visibility_level = 'public' OR (aud = 'shared' AND p2.visibility_level = 'unlisted'))
             WHERE x.pillar_id = pp.id
-        ) AS public_projects_count
+        )
     FROM career.master_career_paths mcp
     JOIN career.master_paths_pillars mpp ON mpp.master_career_path_id = mcp.id
     JOIN career.professional_pillars pp ON mpp.pillar_id = pp.id
     LEFT JOIN pillar_scores ps ON ps.pillar_id = pp.id
-    WHERE mcp.id = v_master_path_id;
+    WHERE mcp.id = v_master_career_path_id
+      AND (aud = 'owner' OR mcp.visibility_level = 'public' OR (aud = 'shared' AND mcp.visibility_level = 'unlisted'))
+      AND (aud = 'owner' OR pp.visibility_level = 'public' OR (aud = 'shared' AND pp.visibility_level = 'unlisted'))
+$$;
 
-    -- -------------------------------------------------------------------------
-    -- TEST 1: Project counts only include projects that use the technology
-    -- Go is used by P1 (public) and P4 (private); P2 and P3 do not use it.
-    -- Before the fix every technology showed 3 (all public projects).
-    -- -------------------------------------------------------------------------
-    SELECT * INTO r FROM r1 WHERE slug = 'go';
-    IF r.supporting_projects_count = 1 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 1: Go supported by exactly 1 public project.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 1: Expected Go supporting_projects_count 1, got %', r.supporting_projects_count;
-    END IF;
+-- career_path_scoring.sql, recipe 4 (privacy-relevant columns only)
+CREATE FUNCTION pg_temp.recipe4(aud TEXT, v_username TEXT)
+RETURNS TABLE (share_token UUID, pillar_count INT)
+LANGUAGE sql AS $$
+    SELECT
+        CASE WHEN aud = 'owner' THEN mcp.share_token END,
+        (
+            SELECT COUNT(*)::INT
+            FROM career.master_paths_pillars mpp2
+            JOIN career.professional_pillars pp2 ON mpp2.pillar_id = pp2.id
+            WHERE mpp2.master_career_path_id = mcp.id
+              AND (aud = 'owner' OR pp2.visibility_level = 'public' OR (aud = 'shared' AND pp2.visibility_level = 'unlisted'))
+        )
+    FROM career.users u
+    JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
+    WHERE u.username = v_username
+      AND (aud = 'owner' OR mcp.visibility_level = 'public' OR (aud = 'shared' AND mcp.visibility_level = 'unlisted'))
+$$;
 
-    -- -------------------------------------------------------------------------
-    -- TEST 2: A technology with no evidence has 0 supporting projects
-    -- -------------------------------------------------------------------------
-    SELECT * INTO r FROM r1 WHERE slug = 'sql';
-    IF r.supporting_projects_count = 0 AND r.total_evidence_score = 0 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 2: SQL (no evidence) has 0 projects and 0 evidence.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 2: Expected SQL 0 projects / 0 evidence, got % / %', r.supporting_projects_count, r.total_evidence_score;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 3: Unrated mastery counts as neutral 3 and is reported
-    -- TypeScript 8 x NULL -> 8 x 3 = 24. Before the fix it scored 0.
-    -- -------------------------------------------------------------------------
-    SELECT * INTO r FROM r1 WHERE slug = 'typescript';
-    IF r.total_evidence_score = 24 AND r.unrated_evidence_count = 1 AND r.supporting_projects_count = 1 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 3: Unrated TypeScript scores 24 and is flagged as unrated.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 3: Expected TypeScript 24 / 1 unrated / 1 project, got % / % / %',
-            r.total_evidence_score, r.unrated_evidence_count, r.supporting_projects_count;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 4: Private projects never add evidence (recipe 1)
-    -- Go: P1 9 x 5 = 45; private P4 (10 x 5 = 50) must not count.
-    -- -------------------------------------------------------------------------
-    SELECT * INTO r FROM r1 WHERE slug = 'go';
-    IF r.total_evidence_score = 45 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 4: Private project excluded from Go evidence (45).';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 4: Expected Go evidence 45, got %', r.total_evidence_score;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 5: Skills follow the same rules (recipe 2)
-    -- Technical Leadership 7 x NULL -> 21, 1 project, 1 unrated.
-    -- -------------------------------------------------------------------------
-    SELECT * INTO r FROM r2 WHERE slug = 'technical-leadership';
-    IF r.total_evidence_score = 21 AND r.supporting_projects_count = 1 AND r.unrated_evidence_count = 1 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 5: Skill scoring counts unrated evidence and real projects only.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 5: Expected skill 21 / 1 project / 1 unrated, got % / % / %',
-            r.total_evidence_score, r.supporting_projects_count, r.unrated_evidence_count;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 6: Pillar radar uses only the pillar's own technologies
-    -- Best evidence: Go 45 (P1; private P4 ignored), TypeScript 24, SQL 0.
-    -- Score = (10x45 + 4x24 + 6x0) / (10+4+6) = 546 / 20 = 27.3
-    -- Before the fix: AVG over CSS3, Figma and Go on pillar projects = 20.0
-    -- -------------------------------------------------------------------------
-    SELECT * INTO r FROM r3;
-    IF r.raw_pillar_score = 27.3 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 6: Pillar radar score is 27.3 (pillar technologies only).';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 6: Expected raw_pillar_score 27.3, got %', r.raw_pillar_score;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 7: Emphasis weighting applies to the corrected score
-    -- 27.3 x 5/10 = 13.65 -> 13.7
-    -- -------------------------------------------------------------------------
-    IF r.weighted_composite_score = 13.7 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 7: Weighted composite score is 13.7.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 7: Expected weighted_composite_score 13.7, got %', r.weighted_composite_score;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 8: Radar project count excludes private pillar projects
-    -- Pillar projects: P1, P2 (public) and P4 (private) -> 2
-    -- -------------------------------------------------------------------------
-    IF r.public_projects_count = 2 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 8: Radar counts 2 public pillar projects.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 8: Expected 2 public pillar projects, got %', r.public_projects_count;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TREE & ROLLUP PRIVACY (project_tree.sql, tech_skill_rollups.sql)
-    -- Mirror of both query files' traversal, run for both roots (T1, T5) in
-    -- both modes (include_private false/true) at once.
-    -- -------------------------------------------------------------------------
-    CREATE TEMP TABLE tree_nodes ON COMMIT DROP AS
+-- project_tree.sql (traversal) -- tech_skill_rollups.sql walks the same nodes
+CREATE FUNCTION pg_temp.tree(aud TEXT, v_root_project_id UUID)
+RETURNS TABLE (id UUID, title TEXT, breadcrumbs TEXT[])
+LANGUAGE sql AS $$
     WITH RECURSIVE project_tree AS (
-        SELECT p.id, p.title, ARRAY[p.title]::TEXT[] AS breadcrumbs, include_private
+        SELECT p.id, p.title::TEXT, ARRAY[p.title]::TEXT[] AS breadcrumbs
         FROM career.projects p
-        CROSS JOIN (VALUES (false), (true)) AS mode(include_private)
-        WHERE p.id IN (v_tree_root, v_private_root)
-          AND (include_private OR p.visibility_level != 'private')
+        WHERE p.id = v_root_project_id
+          AND (aud = 'owner' OR p.visibility_level = 'public' OR (aud = 'shared' AND p.visibility_level = 'unlisted'))
         UNION ALL
-        SELECT c.id, c.title, pt.breadcrumbs || c.title, pt.include_private
+        SELECT c.id, c.title::TEXT, pt.breadcrumbs || c.title::TEXT
         FROM career.projects c
         JOIN project_tree pt ON c.parent_id = pt.id
-        WHERE (pt.include_private OR c.visibility_level != 'private')
+        WHERE (aud = 'owner' OR c.visibility_level = 'public' OR (aud = 'shared' AND c.visibility_level = 'unlisted'))
     )
-    SELECT id, title, breadcrumbs, include_private
-    FROM project_tree;
+    SELECT * FROM project_tree
+$$;
 
-    -- -------------------------------------------------------------------------
-    -- TEST 9: Public tree stops at the private node
-    -- From T1: only T1 and T2. T3 (private) and T4 (its public child) are cut.
-    -- Before the fix project_tree.sql returned all 4 nodes.
-    -- -------------------------------------------------------------------------
-    SELECT COUNT(*), string_agg(title, ', ' ORDER BY title)
-    INTO v_count, v_titles
-    FROM tree_nodes
-    WHERE NOT include_private
-      AND breadcrumbs[1] = 'Tree T1 Public Root';
-    IF v_count = 2 AND v_titles = 'Tree T1 Public Root, Tree T2 Public Child' THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 9: Public tree returns T1 and T2 only.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 9: Expected T1, T2; got % nodes: %', v_count, v_titles;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 10: No private title leaks through breadcrumbs in public views
-    -- -------------------------------------------------------------------------
-    SELECT COUNT(*) INTO v_count
-    FROM tree_nodes
-    WHERE NOT include_private
-      AND 'Tree T3 Secret Component' = ANY (breadcrumbs);
-    IF v_count = 0 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 10: Private title never appears in public breadcrumbs.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 10: Private title found in % public breadcrumb paths', v_count;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 11: Owner view still sees the whole tree (4 nodes from T1)
-    -- -------------------------------------------------------------------------
-    SELECT COUNT(*) INTO v_count
-    FROM tree_nodes
-    WHERE include_private
-      AND breadcrumbs[1] = 'Tree T1 Public Root';
-    IF v_count = 4 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 11: Owner view returns all 4 nodes.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 11: Expected 4 nodes in owner view, got %', v_count;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 12: A private root returns nothing in public views
-    -- -------------------------------------------------------------------------
-    SELECT COUNT(*) INTO v_count
-    FROM tree_nodes
-    WHERE NOT include_private
-      AND breadcrumbs[1] = 'Tree T5 Private Root';
-    IF v_count = 0 THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 12: Private root returns no public rows.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 12: Private root returned % public rows', v_count;
-    END IF;
-
-    -- -------------------------------------------------------------------------
-    -- TEST 13: Public technology rollup excludes the whole private branch
-    -- From T1: Node.js and Python only. Before the fix Rust (T4, public node under
-    -- private T3) leaked into the public rollup.
-    -- -------------------------------------------------------------------------
+-- tech_skill_rollups.sql (technology rollup), as a sorted slug list
+CREATE FUNCTION pg_temp.rollup(aud TEXT, v_root_project_id UUID)
+RETURNS TEXT
+LANGUAGE sql AS $$
     SELECT string_agg(DISTINCT t.slug, ', ' ORDER BY t.slug)
-    INTO v_slugs
-    FROM tree_nodes tn
-    JOIN career.projects_technologies pt ON pt.project_id = tn.id
+    FROM pg_temp.tree(aud, v_root_project_id) n
+    JOIN career.projects_technologies pt ON pt.project_id = n.id
     JOIN career.technologies t ON t.id = pt.technology_id
-    WHERE NOT tn.include_private
-      AND tn.breadcrumbs[1] = 'Tree T1 Public Root';
-    IF v_slugs = 'nodejs, python' THEN
-        passed_count := passed_count + 1;
-        RAISE NOTICE '  [PASS] Test 13: Public rollup is Node.js and Python only.';
-    ELSE
-        failed_count := failed_count + 1;
-        RAISE WARNING '  [FAIL] Test 13: Expected "nodejs, python", got "%"', v_slugs;
-    END IF;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- ASSERTIONS
+-- -----------------------------------------------------------------------------
+DO $$
+DECLARE
+    c_pillar UUID := 'f2000000-0000-0000-0000-000000000001';
+    c_secret_pillar UUID := 'f2000000-0000-0000-0000-000000000002';
+    c_path UUID := 'f3000000-0000-0000-0000-000000000001';
+    c_tree_root UUID := 'f4000000-0000-0000-0000-000000000001';
+    c_private_root UUID := 'f4000000-0000-0000-0000-000000000005';
+
+    r RECORD;
+    v_count INT;
+    v_text TEXT;
+    passed_count INT := 0;
+    failed_count INT := 0;
+
+BEGIN
+    RAISE NOTICE '=======================================================';
+    RAISE NOTICE '🔍 STARTING QUERY FIXES & AUDIENCE PRIVACY SUITE';
+    RAISE NOTICE '=======================================================';
+
+    -- =========================================================================
+    -- SCORING FIXES (public audience)
+    -- =========================================================================
+
+    -- TEST 1: project counts only include projects that use the technology
+    -- Public Go evidence comes from P1 only. Before the fix every technology
+    -- showed the count of all public projects.
+    SELECT * INTO r FROM pg_temp.recipe1('public', c_pillar) WHERE slug = 'go';
+    IF r.supporting_projects_count = 1 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 1: Go supported by exactly 1 public project.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 1: Expected 1, got %', r.supporting_projects_count; END IF;
+
+    -- TEST 2: a technology with no evidence has 0 projects and 0 evidence
+    SELECT * INTO r FROM pg_temp.recipe1('public', c_pillar) WHERE slug = 'sql';
+    IF r.supporting_projects_count = 0 AND r.total_evidence_score = 0 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 2: SQL (no evidence) has 0 projects and 0 evidence.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 2: Expected 0 / 0, got % / %', r.supporting_projects_count, r.total_evidence_score; END IF;
+
+    -- TEST 3: unrated mastery counts as neutral 3 and is reported (8 x 3 = 24)
+    SELECT * INTO r FROM pg_temp.recipe1('public', c_pillar) WHERE slug = 'typescript';
+    IF r.total_evidence_score = 24 AND r.unrated_evidence_count = 1 AND r.supporting_projects_count = 1 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 3: Unrated TypeScript scores 24 and is flagged.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 3: Expected 24 / 1 / 1, got % / % / %', r.total_evidence_score, r.unrated_evidence_count, r.supporting_projects_count; END IF;
+
+    -- TEST 4: skills follow the same rules (7 x 3 = 21, 1 project, 1 unrated)
+    SELECT * INTO r FROM pg_temp.recipe2('public', c_pillar) WHERE slug = 'technical-leadership';
+    IF r.total_evidence_score = 21 AND r.supporting_projects_count = 1 AND r.unrated_evidence_count = 1 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 4: Skill scoring counts unrated evidence and real projects only.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 4: Expected 21 / 1 / 1, got % / % / %', r.total_evidence_score, r.supporting_projects_count, r.unrated_evidence_count; END IF;
+
+    -- TEST 5: pillar radar uses only the pillar's own technologies
+    -- Public best evidence: Go 45, TypeScript 24, SQL 0 -> (450 + 96 + 0) / 20 = 27.3
+    -- Emphasis 5 -> 13.7. Before the fix: AVG over CSS3, Figma and Go = 20.0
+    SELECT * INTO r FROM pg_temp.recipe3('public', c_path) WHERE pillar_slug = 'backend-fixture';
+    IF r.raw_pillar_score = 27.3 AND r.weighted_composite_score = 13.7 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 5: Public radar 27.3, weighted 13.7.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 5: Expected 27.3 / 13.7, got % / %', r.raw_pillar_score, r.weighted_composite_score; END IF;
+
+    -- =========================================================================
+    -- AUDIENCES ON SCORING (owner / shared / public)
+    -- Go evidence: P1 public 45, P6 unlisted 24, P4 private 50
+    -- =========================================================================
+
+    -- TEST 6: Go evidence grows with the audience: public 45, shared 69, owner 119
+    SELECT string_agg(a || '=' || x.total_evidence_score || '/' || x.supporting_projects_count, ' ' ORDER BY a) INTO v_text
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a, pg_temp.recipe1(a, c_pillar) x
+    WHERE x.slug = 'go';
+    IF v_text = 'owner=119/3 public=45/1 shared=69/2' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 6: Go evidence per audience: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 6: Expected owner=119/3 public=45/1 shared=69/2, got %', v_text; END IF;
+
+    -- TEST 7: radar per audience. Best Go: public 45, shared 45, owner 50
+    -- Visible pillar projects: public 2 (P1, P2), shared 3 (+P6), owner 4 (+P4)
+    SELECT string_agg(a || '=' || x.raw_pillar_score || '/' || x.visible_projects_count, ' ' ORDER BY a) INTO v_text
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a, pg_temp.recipe3(a, c_path) x
+    WHERE x.pillar_slug = 'backend-fixture';
+    IF v_text = 'owner=29.8/4 public=27.3/2 shared=27.3/3' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 7: Radar per audience: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 7: Expected owner=29.8/4 public=27.3/2 shared=27.3/3, got %', v_text; END IF;
+
+    -- TEST 8: a private pillar is invisible outside the owner view
+    -- (recipe 1 returns no rows; the radar leaves it out)
+    SELECT COUNT(*) INTO v_count FROM pg_temp.recipe1('public', c_secret_pillar);
+    SELECT v_count + COUNT(*) INTO v_count FROM pg_temp.recipe1('shared', c_secret_pillar);
+    SELECT v_count + COUNT(*) INTO v_count FROM pg_temp.recipe3('public', c_path) WHERE pillar_slug = 'secret-pillar';
+    IF v_count = 0 AND (SELECT COUNT(*) FROM pg_temp.recipe1('owner', c_secret_pillar)) = 1 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 8: Private pillar hidden from shared/public, visible to owner.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 8: Private pillar leaked (% rows)', v_count; END IF;
+
+    -- TEST 9: share_token is returned to the owner only
+    -- It is the key to unlisted content; before the fix anyone could read it.
+    SELECT string_agg(a || '=' || (x.share_token IS NOT NULL)::TEXT || '/' || x.pillar_count, ' ' ORDER BY a) INTO v_text
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a, pg_temp.recipe4(a, 'scoring_fixture') x;
+    IF v_text = 'owner=true/2 public=false/1 shared=false/1' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 9: share_token owner-only; private pillar hidden in summary card.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 9: Expected owner=true/2 public=false/1 shared=false/1, got %', v_text; END IF;
+
+    -- =========================================================================
+    -- TREE & ROLLUP PRIVACY
+    -- =========================================================================
+
+    -- TEST 10: nodes per audience from T1
+    -- public: T1, T2 | shared: + T6 | owner: + T3, T4 (all 5)
+    SELECT string_agg(a || '=' || (SELECT COUNT(*) FROM pg_temp.tree(a, c_tree_root)), ' ' ORDER BY a) INTO v_text
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a;
+    IF v_text = 'owner=5 public=2 shared=3' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 10: Tree nodes per audience: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 10: Expected owner=5 public=2 shared=3, got %', v_text; END IF;
+
+    -- TEST 11: no private title leaks through breadcrumbs (public or shared)
+    SELECT COUNT(*) INTO v_count
+    FROM unnest(ARRAY['public', 'shared']) a, pg_temp.tree(a, c_tree_root) n
+    WHERE 'Tree T3 Secret Component' = ANY (n.breadcrumbs);
+    IF v_count = 0 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 11: Private title never appears in public or shared breadcrumbs.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 11: Private title found in % paths', v_count; END IF;
+
+    -- TEST 12: a private root returns nothing outside the owner view
+    SELECT string_agg(a || '=' || (SELECT COUNT(*) FROM pg_temp.tree(a, c_private_root)), ' ' ORDER BY a) INTO v_text
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a;
+    IF v_text = 'owner=1 public=0 shared=0' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 12: Private root per audience: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 12: Expected owner=1 public=0 shared=0, got %', v_text; END IF;
+
+    -- TEST 13: technology rollups per audience
+    -- Before the fix, Rust (T4, a public node under private T3) leaked publicly.
+    SELECT string_agg(a || '=[' || pg_temp.rollup(a, c_tree_root) || ']', ' ' ORDER BY a) INTO v_text
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a;
+    IF v_text = 'owner=[docker, nodejs, python, rust, svelte] public=[nodejs, python] shared=[nodejs, python, svelte]' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 13: Rollups per audience: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 13: Unexpected rollups: %', v_text; END IF;
+
+    -- TEST 14: an unknown audience fails closed (behaves like public)
+    SELECT COUNT(*) INTO v_count FROM pg_temp.tree('publc', c_tree_root);
+    IF v_count = 2 AND pg_temp.rollup('publc', c_tree_root) = 'nodejs, python' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 14: Unknown audience fails closed (public only).';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 14: Unknown audience returned % nodes', v_count; END IF;
 
     -- -------------------------------------------------------------------------
     -- FINAL SUMMARY
     -- -------------------------------------------------------------------------
     RAISE NOTICE '=======================================================';
-    RAISE NOTICE '🏁 QUERY FIXES TEST SUITE COMPLETE: % Passed, % Failed', passed_count, failed_count;
+    RAISE NOTICE '🏁 QUERY FIXES & AUDIENCE PRIVACY SUITE COMPLETE: % Passed, % Failed', passed_count, failed_count;
     RAISE NOTICE '=======================================================';
 
     IF failed_count > 0 THEN

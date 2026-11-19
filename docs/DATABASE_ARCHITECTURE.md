@@ -194,7 +194,7 @@ Each pillar is scored on its **own** technologies only (`pillars_technologies`):
 ### Recipe 3: Traverse Project Tree with Breadcrumbs & Privacy Shield
 Source: [`database/queries/project_tree.sql`](../database/queries/project_tree.sql); bottom-up rollups in [`database/queries/tech_skill_rollups.sql`](../database/queries/tech_skill_rollups.sql).
 
-Both take `:include_private` (`true` for the owner's dashboard, `false` for public and recruiter views). In public views the recursion **stops at private nodes**, so a private node cuts off its whole branch: its title never reaches a breadcrumb, and public sub-projects nested under it never surface.
+Both take `:audience` (see below). The recursion **stops at any node the audience cannot see**, so a hidden node cuts off its whole branch: its title never reaches a breadcrumb, and visible sub-projects nested under it never surface.
 
 ### Scoring & privacy conventions
 These rules are shared by every scoring query and covered by [`database/tests/test_query_fixes.sql`](../database/tests/test_query_fixes.sql):
@@ -202,6 +202,15 @@ These rules are shared by every scoring query and covered by [`database/tests/te
 * **Evidence** of one item on one project = relevance weight (1–10) × mastery (1–5), so 1–50.
 * **Unrated mastery** (`NULL`) counts as the neutral value 3 and is reported (`unrated_evidence_count`) instead of silently dropping out.
 * **Project counts** only include projects that actually carry the item.
-* **Private projects** never count in public or recruiter views.
+* **Audience** (`:audience`) decides what every query can see:
+
+| Audience | Who | Sees |
+| --- | --- | --- |
+| `owner` | The user, on their own dashboard | Everything |
+| `shared` | Someone opening the owner's share link | `public` + `unlisted` |
+| `public` | Public pages and recruiter search | `public` only |
+
+  Any other value behaves like `public`, so a typo fails closed. The `share_token` (the key to unlisted content) is only returned to the owner.
+* **Private by default:** since migration 000002, new projects, publications, pillars and career paths start as `private` until the user shares them.
 
 The query files are the single source of truth; this document describes them rather than copying them, so the two cannot drift apart.

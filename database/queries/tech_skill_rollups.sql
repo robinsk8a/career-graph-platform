@@ -4,13 +4,15 @@
 --
 -- Parameters:
 --   :root_project_id  UUID of the root (or any sub-node) to roll up from
---   :include_private  true  = owner's own dashboard (every node counts)
---                     false = public / recruiter views
+--   :audience         'owner'  = the user's own dashboard (every node counts)
+--                     'shared' = someone opening the owner's share link (public + unlisted)
+--                     'public' = public pages and recruiter search (public only)
+--                     Any other value behaves like 'public' (fails closed).
 --
--- Privacy rule: in public views a private node cuts off its WHOLE branch.
--- The recursion stops at private nodes, so public sub-projects nested under
--- a private system never surface (they would reveal the private work).
--- A private root returns no rows in public views.
+-- Privacy rule: a node the audience cannot see cuts off its WHOLE branch.
+-- The recursion stops there, so visible sub-projects nested under a hidden
+-- system never surface (they would reveal the hidden work).
+-- A root the audience cannot see returns no rows.
 -- Tests: database/tests/test_query_fixes.sql
 -- =============================================================================
 
@@ -19,12 +21,12 @@ WITH RECURSIVE project_nodes AS (
     SELECT p.id
     FROM career.projects p
     WHERE p.id = :root_project_id
-      AND (:include_private OR p.visibility_level != 'private')
+      AND (:'audience' = 'owner' OR p.visibility_level = 'public' OR (:'audience' = 'shared' AND p.visibility_level = 'unlisted'))
     UNION ALL
     SELECT c.id
     FROM career.projects c
     JOIN project_nodes pn ON c.parent_id = pn.id
-    WHERE (:include_private OR c.visibility_level != 'private')
+    WHERE (:'audience' = 'owner' OR c.visibility_level = 'public' OR (:'audience' = 'shared' AND c.visibility_level = 'unlisted'))
 )
 SELECT
     t.id AS technology_id,
@@ -46,12 +48,12 @@ WITH RECURSIVE project_nodes AS (
     SELECT p.id
     FROM career.projects p
     WHERE p.id = :root_project_id
-      AND (:include_private OR p.visibility_level != 'private')
+      AND (:'audience' = 'owner' OR p.visibility_level = 'public' OR (:'audience' = 'shared' AND p.visibility_level = 'unlisted'))
     UNION ALL
     SELECT c.id
     FROM career.projects c
     JOIN project_nodes pn ON c.parent_id = pn.id
-    WHERE (:include_private OR c.visibility_level != 'private')
+    WHERE (:'audience' = 'owner' OR c.visibility_level = 'public' OR (:'audience' = 'shared' AND c.visibility_level = 'unlisted'))
 )
 SELECT
     s.id AS skill_id,

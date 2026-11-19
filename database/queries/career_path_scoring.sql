@@ -14,8 +14,12 @@
 --     Recipes 1-2 report how many evidence rows were unrated so the UI can ask
 --     the user to rate them. (The neutral value moves to career.scoring_params
 --     when that table is introduced; see the Match System Tech Spec.)
---   * Private projects never count (privacy shield).
---   * Tests: database/tests/test_scoring_fixes.sql
+--   * Audience (:audience) decides what counts (privacy shield):
+--       'owner'  -> everything (the user's own dashboard)
+--       'shared' -> public + unlisted (someone opening the owner's share link)
+--       'public' -> public only (public pages, recruiter search)
+--     Any other value behaves like 'public', so a typo fails closed.
+--   * Tests: database/tests/test_query_fixes.sql
 -- =============================================================================
 
 -- =============================================================================
@@ -39,10 +43,11 @@ LEFT JOIN (
     career.projects_technologies pt
     JOIN career.projects p
       ON p.id = pt.project_id
-     AND p.visibility_level != 'private' -- Privacy shield: omit private enterprise projects
+     AND (:'audience' = 'owner' OR p.visibility_level = 'public' OR (:'audience' = 'shared' AND p.visibility_level = 'unlisted')) -- Privacy shield by audience
 ) ON pt.technology_id = t.id
  AND p.user_id = pp.user_id
 WHERE pp.id = :pillar_id
+  AND (:'audience' = 'owner' OR pp.visibility_level = 'public' OR (:'audience' = 'shared' AND pp.visibility_level = 'unlisted'))
 GROUP BY pp.id, pp.title, t.id, t.name, ptbl.importance_weight
 ORDER BY target_importance DESC, total_evidence_score DESC;
 
@@ -67,10 +72,11 @@ LEFT JOIN (
     career.projects_skills ps
     JOIN career.projects p
       ON p.id = ps.project_id
-     AND p.visibility_level != 'private' -- Privacy shield
+     AND (:'audience' = 'owner' OR p.visibility_level = 'public' OR (:'audience' = 'shared' AND p.visibility_level = 'unlisted')) -- Privacy shield by audience
 ) ON ps.skill_id = s.id
  AND p.user_id = pp.user_id
 WHERE pp.id = :pillar_id
+  AND (:'audience' = 'owner' OR pp.visibility_level = 'public' OR (:'audience' = 'shared' AND pp.visibility_level = 'unlisted'))
 GROUP BY pp.id, pp.title, s.id, s.name, psbl.importance_weight
 ORDER BY target_importance DESC, total_evidence_score DESC;
 
@@ -81,6 +87,7 @@ ORDER BY target_importance DESC, total_evidence_score DESC;
 --   best evidence per pillar technology (from the pillar's non-private projects),
 --   averaged with the pillar's importance_weight; technologies with no evidence
 --   count as 0. Scale: 0-50. Then weighted by the path's emphasis_weight.
+--   Pillars the audience cannot see are left out of the radar.
 -- Used to render the recruiter "Pillar Balance / Competency Radar" graph.
 -- =============================================================================
 WITH pillar_tech_evidence AS (
@@ -95,7 +102,7 @@ WITH pillar_tech_evidence AS (
         career.pillars_projects pp_proj
         JOIN career.projects p
           ON p.id = pp_proj.project_id
-         AND p.visibility_level != 'private'
+         AND (:'audience' = 'owner' OR p.visibility_level = 'public' OR (:'audience' = 'shared' AND p.visibility_level = 'unlisted'))
         JOIN career.projects_technologies pt ON pt.project_id = p.id
     ) ON pp_proj.pillar_id = ptl.pillar_id
      AND pt.technology_id = ptl.technology_id
@@ -124,14 +131,16 @@ SELECT
         FROM career.pillars_projects x
         JOIN career.projects p2
           ON p2.id = x.project_id
-         AND p2.visibility_level != 'private'
+         AND (:'audience' = 'owner' OR p2.visibility_level = 'public' OR (:'audience' = 'shared' AND p2.visibility_level = 'unlisted'))
         WHERE x.pillar_id = pp.id
-    ) AS public_projects_count
+    ) AS visible_projects_count
 FROM career.master_career_paths mcp
 JOIN career.master_paths_pillars mpp ON mpp.master_career_path_id = mcp.id
 JOIN career.professional_pillars pp ON mpp.pillar_id = pp.id
 LEFT JOIN pillar_scores ps ON ps.pillar_id = pp.id
 WHERE mcp.id = :master_career_path_id
+  AND (:'audience' = 'owner' OR mcp.visibility_level = 'public' OR (:'audience' = 'shared' AND mcp.visibility_level = 'unlisted'))
+  AND (:'audience' = 'owner' OR pp.visibility_level = 'public' OR (:'audience' = 'shared' AND pp.visibility_level = 'unlisted'))
 ORDER BY mpp.sort_order ASC;
 
 
@@ -147,7 +156,7 @@ SELECT
     u.avatar_url,
     mcp.title AS hybrid_job_title,
     mcp.headline,
-    mcp.share_token,
+    CASE WHEN :'audience' = 'owner' THEN mcp.share_token END AS share_token, -- the key to unlisted content: owner only
     (
         SELECT jsonb_agg(
             jsonb_build_object(
@@ -160,7 +169,9 @@ SELECT
         FROM career.master_paths_pillars mpp2
         JOIN career.professional_pillars pp2 ON mpp2.pillar_id = pp2.id
         WHERE mpp2.master_career_path_id = mcp.id
+          AND (:'audience' = 'owner' OR pp2.visibility_level = 'public' OR (:'audience' = 'shared' AND pp2.visibility_level = 'unlisted'))
     ) AS pillars_summary
 FROM career.users u
 JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
-WHERE u.username = :username;
+WHERE u.username = :username
+  AND (:'audience' = 'owner' OR mcp.visibility_level = 'public' OR (:'audience' = 'shared' AND mcp.visibility_level = 'unlisted'));
