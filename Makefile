@@ -2,7 +2,7 @@
 # CAREER GRAPH PLATFORM: DATABASE MAKEFILE (PostgreSQL 18)
 # =============================================================================
 
-.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test
+.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test api-run api-test
 
 # Load environment variables if .env exists
 -include .env
@@ -54,3 +54,9 @@ db-schema-dump: ## Regenerate database/schema.sql from the live database
 
 db-reset: ## Rebuild database from scratch & run tests (DOWN -> UP -> SEED -> TEST)
 	@$(DB) reset
+
+api-run: ## Run the Go API locally (needs the database up; reads DATABASE_URL from .env)
+	cd apps/api && go run ./cmd/server
+
+api-test: ## Run Go unit + integration tests (integration tests need DATABASE_URL)
+	cd apps/api && go test ./...
