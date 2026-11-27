@@ -78,7 +78,8 @@ INSERT INTO experiences (
     start_date,
     end_date,
     is_current,
-    sort_order
+    sort_order,
+    visibility_level
 ) VALUES
     -- Alex Morgan Experiences
     (
@@ -90,7 +91,8 @@ INSERT INTO experiences (
         '2023-01-01',
         NULL,
         TRUE,
-        1.0
+        1.0,
+        'public'
     ),
     (
         'e0000001-0000-0000-0000-000000000002',
@@ -101,7 +103,8 @@ INSERT INTO experiences (
         '2020-03-01',
         '2022-12-31',
         FALSE,
-        2.0
+        2.0,
+        'public'
     ),
     -- Sarah Chen Experiences
     (
@@ -113,7 +116,8 @@ INSERT INTO experiences (
         '2022-06-01',
         NULL,
         TRUE,
-        1.0
+        1.0,
+        'public'
     )
 ON CONFLICT (id) DO NOTHING;
 
@@ -132,7 +136,8 @@ INSERT INTO educations (
     end_date,
     is_current,
     description,
-    sort_order
+    sort_order,
+    visibility_level
 ) VALUES
     (
         'f0000001-0000-0000-0000-000000000001',
@@ -144,7 +149,8 @@ INSERT INTO educations (
         '2020-05-30',
         FALSE,
         'Focused on Distributed Systems, Advanced Database Internals, and Graph Algorithms. Graduated with Honors.',
-        1.0
+        1.0,
+        'public'
     ),
     (
         'f0000001-0000-0000-0000-000000000002',
@@ -156,7 +162,8 @@ INSERT INTO educations (
         '2021-06-15',
         FALSE,
         'Specialized in Interaction Design, Web Standards, Cognitive Psychology, and UI Performance.',
-        1.0
+        1.0,
+        'public'
     )
 ON CONFLICT (id) DO NOTHING;
 
@@ -175,7 +182,8 @@ INSERT INTO certifications (
     expiration_date,
     is_current,
     description,
-    sort_order
+    sort_order,
+    visibility_level
 ) VALUES
     (
         'c7000001-0000-0000-0000-000000000001',
@@ -187,7 +195,8 @@ INSERT INTO certifications (
         '2026-04-15',
         TRUE,
         'Advanced technical skills and experience designing distributed applications and systems on AWS.',
-        1.0
+        1.0,
+        'public'
     ),
     (
         'c7000001-0000-0000-0000-000000000002',
@@ -199,7 +208,8 @@ INSERT INTO certifications (
         '2025-08-10',
         TRUE,
         'Demonstrates mastery of installing, configuring, and managing production-grade Kubernetes clusters.',
-        2.0
+        2.0,
+        'public'
     ),
     (
         'c7000001-0000-0000-0000-000000000003',
@@ -211,7 +221,8 @@ INSERT INTO certifications (
         NULL,
         TRUE,
         'Master certification in User Experience Research, Interaction Design, and Accessibility Compliance.',
-        1.0
+        1.0,
+        'public'
     )
 ON CONFLICT (id) DO NOTHING;
 
@@ -220,11 +231,11 @@ ON CONFLICT (id) DO NOTHING;
 -- SECTION 5: LANGUAGES & PUBLICATIONS
 -- =============================================================================
 
-INSERT INTO languages (id, user_id, language, proficiency, sort_order) VALUES
-    ('30000001-0000-0000-0000-000000000001', 'c0000001-0000-0000-0000-000000000001', 'English', 'native', 1.0),
-    ('30000001-0000-0000-0000-000000000002', 'c0000001-0000-0000-0000-000000000001', 'Spanish', 'fluent', 2.0),
-    ('30000001-0000-0000-0000-000000000003', 'c0000001-0000-0000-0000-000000000002', 'English', 'native', 1.0),
-    ('30000001-0000-0000-0000-000000000004', 'c0000001-0000-0000-0000-000000000002', 'Mandarin', 'fluent', 2.0)
+INSERT INTO languages (id, user_id, language, proficiency, sort_order, visibility_level) VALUES
+    ('30000001-0000-0000-0000-000000000001', 'c0000001-0000-0000-0000-000000000001', 'English', 'native', 1.0, 'public'),
+    ('30000001-0000-0000-0000-000000000002', 'c0000001-0000-0000-0000-000000000001', 'Spanish', 'fluent', 2.0, 'public'),
+    ('30000001-0000-0000-0000-000000000003', 'c0000001-0000-0000-0000-000000000002', 'English', 'native', 1.0, 'public'),
+    ('30000001-0000-0000-0000-000000000004', 'c0000001-0000-0000-0000-000000000002', 'Mandarin', 'fluent', 2.0, 'public')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO publications (
@@ -522,19 +533,19 @@ ON CONFLICT (id) DO NOTHING;
 --------------------------------------------------------------------------------
 -- 8.1 MASTER CAREER PATHS <-> PROFESSIONAL PILLARS (Composable M:N)
 --------------------------------------------------------------------------------
-INSERT INTO master_paths_pillars (master_career_path_id, pillar_id, emphasis_weight, sort_order) VALUES
+INSERT INTO master_paths_pillars (user_id, master_career_path_id, pillar_id, emphasis_weight, sort_order) VALUES
     -- Alex Master Path 1: Hybrid Systems & Product Engineer (Composes all 3 pillars)
-    ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000001', 10, 1.0), -- Backend Systems (Emphasis: 10)
-    ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000002', 8,  2.0), -- Cloud & Automation (Emphasis: 8)
-    ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000003', 9,  3.0), -- Full-Stack Product (Emphasis: 9)
+    ('c0000001-0000-0000-0000-000000000001', 'a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000001', 10, 1.0), -- Backend Systems (Emphasis: 10)
+    ('c0000001-0000-0000-0000-000000000001', 'a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000002', 8,  2.0), -- Cloud & Automation (Emphasis: 8)
+    ('c0000001-0000-0000-0000-000000000001', 'a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000003', 9,  3.0), -- Full-Stack Product (Emphasis: 9)
 
     -- Alex Master Path 2: Principal Systems Architect (Pillars 1 & 2 only)
-    ('a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000001', 10, 1.0), -- Backend Systems (Emphasis: 10)
-    ('a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000002', 10, 2.0), -- Cloud & Automation (Emphasis: 10)
+    ('c0000001-0000-0000-0000-000000000001', 'a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000001', 10, 1.0), -- Backend Systems (Emphasis: 10)
+    ('c0000001-0000-0000-0000-000000000001', 'a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000002', 10, 2.0), -- Cloud & Automation (Emphasis: 10)
 
     -- Sarah Master Path: Design Technologist (Composes Pillars 4 & 5)
-    ('a7000001-0000-0000-0000-000000000003', 'e7000001-0000-0000-0000-000000000004', 10, 1.0), -- UI/UX Design Systems (Emphasis: 10)
-    ('a7000001-0000-0000-0000-000000000003', 'e7000001-0000-0000-0000-000000000005', 9,  2.0)  -- Creative Frontend (Emphasis: 9)
+    ('c0000001-0000-0000-0000-000000000002', 'a7000001-0000-0000-0000-000000000003', 'e7000001-0000-0000-0000-000000000004', 10, 1.0), -- UI/UX Design Systems (Emphasis: 10)
+    ('c0000001-0000-0000-0000-000000000002', 'a7000001-0000-0000-0000-000000000003', 'e7000001-0000-0000-0000-000000000005', 9,  2.0)  -- Creative Frontend (Emphasis: 9)
 ON CONFLICT (master_career_path_id, pillar_id) DO NOTHING;
 
 --------------------------------------------------------------------------------
@@ -656,9 +667,9 @@ INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000001', 'b0000001-0000-0000-0000-000000000012', 9)   -- Microservices
 ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 10),
-    ('e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000002', 2.0, TRUE, 10)
+INSERT INTO pillars_projects (user_id, pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('c0000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 10),
+    ('c0000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000001', 'd0000001-0000-0000-0000-000000000002', 2.0, TRUE, 10)
 ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
 -- Alex Pillar 2: Cloud Infrastructure & Automation
@@ -672,8 +683,8 @@ INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000002', 'b0000001-0000-0000-0000-000000000011', 10)  -- CI/CD Pipelines
 ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000002', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 8)
+INSERT INTO pillars_projects (user_id, pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('c0000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000002', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 8)
 ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
 -- Alex Pillar 3: Full-Stack Product Engineering
@@ -688,9 +699,9 @@ INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000003', 'b0000001-0000-0000-0000-000000000006', 9)   -- Scrum
 ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 9),
-    ('e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000004', 2.0, TRUE, 10)
+INSERT INTO pillars_projects (user_id, pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('c0000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000001', 1.0, TRUE, 9),
+    ('c0000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000003', 'd0000001-0000-0000-0000-000000000004', 2.0, TRUE, 10)
 ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
 -- Sarah Pillar 1: UI/UX & Design Systems
@@ -704,8 +715,8 @@ INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000004', 'b0000001-0000-0000-0000-000000000014', 10)  -- UI/UX Design
 ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000004', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 10)
+INSERT INTO pillars_projects (user_id, pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('c0000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000004', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 10)
 ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
 -- Sarah Pillar 2: Creative Frontend Engineering
@@ -719,8 +730,8 @@ INSERT INTO pillars_skills (pillar_id, skill_id, importance_weight) VALUES
     ('e7000001-0000-0000-0000-000000000005', 'b0000001-0000-0000-0000-000000000014', 10)  -- UI/UX Design
 ON CONFLICT (pillar_id, skill_id) DO NOTHING;
 
-INSERT INTO pillars_projects (pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
-    ('e7000001-0000-0000-0000-000000000005', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 9)
+INSERT INTO pillars_projects (user_id, pillar_id, project_id, sort_order, is_pinned, relevance_weight) VALUES
+    ('c0000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000005', 'd0000001-0000-0000-0000-000000000006', 1.0, TRUE, 9)
 ON CONFLICT (pillar_id, project_id) DO NOTHING;
 
 -- =============================================================================

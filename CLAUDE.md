@@ -36,7 +36,7 @@ Full design: [`docs/MATCH_SYSTEM_SPEC.md`](docs/MATCH_SYSTEM_SPEC.md). Database 
 make docker-up          # Postgres 18 + pgAdmin
 make db-up              # apply migrations
 make db-seed            # catalog + demo profiles (alex_morgan, sarah_chen)
-make db-test            # 3 pure-SQL suites: constraints, queries, query fixes
+make db-test            # 4 pure-SQL suites: constraints, queries, query fixes, integrity
 make db-reset           # down -> up -> seed -> test
 make db-new name=x      # new numbered migration pair
 make db-schema-dump     # regenerate database/schema.sql (generated, never edit)
@@ -64,6 +64,7 @@ make api-test           # Go unit + integration tests (integration needs DATABAS
 
 **Code**
 - Never edit an applied migration; add a new one. `database/schema.sql` is generated.
+- Linking tables between user-owned items (`pillars_projects`, `master_paths_pillars`) carry `user_id`; inserts must pass it, and composite FKs reject cross-user links (000003).
 - Query text exists in three places today: `database/queries/*.sql`, the mirrors in `database/tests/test_query_fixes.sql`, and `apps/api/internal/repository`. Change all of them together; the tests catch drift. sqlc can remove the Go copy later.
 - **Robinson's real data never goes in seeds.** He enters it manually through the app as a tester.
 - Demo seeds set `visibility_level` explicitly (default is private).
@@ -74,23 +75,24 @@ make api-test           # Go unit + integration tests (integration needs DATABAS
 | --- | --- |
 | b7f6c89 | Scoring fixes: per-item project counts, unrated mastery = neutral 3 + `unrated_evidence_count`, pillar-only radar; privacy cut-off in tree queries; `test_query_fixes.sql`; docs |
 | 138cd32 | Visibility model B: migration 000002 (private by default), `:audience` on all queries, `share_token` owner-only, demo seed visibility explicit, 14 SQL tests |
-| (pending commit, `feat/api-skeleton`) | `apps/api`: `GET /healthz`, `GET /v1/profiles/{username}` (summary card), server-side audience, 15 Go tests, `make api-run` / `api-test`, `API_PORT` in `.env.example` |
+| 4b0d244 | `apps/api`: `GET /healthz`, `GET /v1/profiles/{username}` (summary card), server-side audience, 15 Go tests, `make api-run` / `api-test`, `API_PORT` in `.env.example` |
+| (pending commit, `fix/integrity-migration`) | Migration 000003 `integrity`: composite `(id, user_id)` FKs (pillar pins, path compositions, parent projects), unique `share_token`, `visibility_level` (default private) on experiences/educations/certifications/languages, pinned `search_path` on trigger functions; `test_integrity.sql` (8 tests, exact SQLSTATEs); seeds and fixtures pass `user_id`; constraint test 12 now catches `check_violation` only |
 
 Verified on Robinson's Mac (2026-11-24): `make db-reset` on PostgreSQL 18.6 (32/32 SQL tests), `make api-test` on Go 1.27.4 with the `.env` `DATABASE_URL` (15/15, integration tests not skipped), and a live `make api-run` smoke test. `scripts/db.sh` had lost its executable bit in b7f6c89 (every `make db-*` failed); restored on `feat/api-skeleton`.
+
+Verified 2026-11-27 on `fix/integrity-migration`: `make db-reset` on PostgreSQL 18.6 (40/40 SQL tests), single-step down/up of 000003 on seeded data (backfill kept all 7 pins and 7 compositions), Go 1.27.4 `go vet` + 15/15 tests.
 
 ## Next steps, in order
 
 ### 0. Close the open work
-1. ~~Branch `feat/api-skeleton`, `go mod tidy` (go.sum), `make db-reset` + `make db-schema-dump` (private defaults), `make api-test`~~ done 2026-11-24.
-2. Commit with Robinson's approval, open PRs, and merge the chain into `main` (`database` → `fix/scoring-queries` → `feat/api-skeleton`; `main` is still at the first commit).
+Done 2026-11-24/27: API work committed, PRs opened and merged into `main`.
 
-### 0.5 Integrity gaps found in review (2026-11-24, not yet approved)
-Proposed as one migration before the taxonomy work (would shift the spec's migration numbers by one):
-- Composite FKs so pillars, career paths and parent projects cannot link across users.
-- `UNIQUE` on `master_career_paths.share_token`.
-- `visibility_level` on `experiences`, `educations`, `certifications`, `languages` (needed before `user_evidence` can respect audiences; spec known issue 4).
-- `SET search_path` on the trigger functions.
-- `users.is_active` is not checked by any query; inactive profiles are still served.
+### 0.5 Integrity and share scope (approved 2026-11-27)
+1. ~~Slice 1, `fix/integrity-migration`: migration 000003~~ (spec known issues 7–10). Pending commit.
+2. Slice 2, `fix/share-token-scope` (spec known issues 11–12):
+   - A share token opens only its own career path. The server resolves the token to one path; `GET /v1/profiles/{username}` with a valid token shows that path; a token for a private path opens nothing (public view).
+   - Inactive users (`is_active = false`) return 404 to public and shared audiences.
+   - Change the query in all three places; SQL and Go tests first.
 
 ### Phase 1: first vertical slice (finish)
 1. **Web, first view** (`apps/web`, SvelteKit): render the profile summary card from `GET /v1/profiles/{username}`. For share links, prefer a URL fragment (`/p/{username}#s=<token>`): fragments are never sent to servers or logged; the page passes the token in the `X-Share-Token` header.
@@ -99,17 +101,15 @@ Proposed as one migration before the taxonomy work (would shift the spec's migra
 4. **Article 1, "Why job titles fail"** (Robinson writes; draw on the thesis problem statement).
 
 ### Phase 2: official reference (spec section 9, steps 1–5)
-Migrations 000003–000005, the Go import script for the first O\*NET slice, the manual crosswalk seed, and their tests.
+Migrations 000004–000006, the Go import script for the first O\*NET slice, the manual crosswalk seed, and their tests.
 
 ### Phase 3: match engine + gate (spec step 6–7)
-Migration 000006 (`user_evidence`, `occupation_match`, `profile_composition`, `suggest_seniority`), which also fixes known issue 4 (evidence from all sources). **Gate:** Robinson enters his real profile manually; the engine must describe it accurately before phase 4 starts.
+Migration 000007 (`user_evidence`, `occupation_match`, `profile_composition`, `suggest_seniority`), which also fixes known issue 4 (evidence from all sources). **Gate:** Robinson enters his real profile manually; the engine must describe it accurately before phase 4 starts.
 
 ### Later
 Authentication (needed for the `owner` audience), more endpoints (pillar scores, radar, project tree, all audience-aware), opt-in recruiter search, language layer for recruiter text, validation set of 50–100 hand-labeled vacancies against a title-based baseline, community layer, ESCO + CUOC, possible move to sqlc.
 
 ## Open questions (ask Robinson; do not decide alone)
-
-- Share-token scope: `ShareTokenMatches` accepts a token from any of the user's career paths and grants `shared` for all their unlisted content. Should a link open only its own path?
 
 - Seniority thresholds (what moves someone between levels): propose in phase 3.
 - Authentication approach: not discussed yet; needed before `owner` exists.

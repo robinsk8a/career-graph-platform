@@ -265,9 +265,12 @@ BEGIN
     -- -------------------------------------------------------------------------
     error_caught := FALSE;
     BEGIN
-        INSERT INTO master_paths_pillars (master_career_path_id, pillar_id, emphasis_weight)
-        VALUES ('a7000001-0000-0000-0000-000000000001', 'e7000001-0000-0000-0000-000000000004', 99);
-    EXCEPTION WHEN OTHERS THEN
+        -- Valid same-user link (Alex's path + Alex's pillar) with an invalid
+        -- weight, so only the CHECK can reject it. Catch check_violation only:
+        -- any other error (FK, NOT NULL) must not count as a pass.
+        INSERT INTO master_paths_pillars (user_id, master_career_path_id, pillar_id, emphasis_weight)
+        VALUES ('c0000001-0000-0000-0000-000000000001', 'a7000001-0000-0000-0000-000000000002', 'e7000001-0000-0000-0000-000000000003', 99);
+    EXCEPTION WHEN check_violation THEN
         error_caught := TRUE;
     END;
 

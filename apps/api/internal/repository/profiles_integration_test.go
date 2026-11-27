@@ -64,8 +64,8 @@ func createFixture(t *testing.T, pool *pgxpool.Pool, pathVisibility string) fixt
 		pillarID := uuid.New()
 		mustExec(`INSERT INTO career.professional_pillars (id, user_id, title, slug, visibility_level)
 		          VALUES ($1, $2, $3, $4, $5)`, pillarID, userID, vis+" pillar", vis+"-pillar", vis)
-		mustExec(`INSERT INTO career.master_paths_pillars (master_career_path_id, pillar_id, emphasis_weight, sort_order)
-		          VALUES ($1, $2, 5, $3)`, pathID, pillarID, float64(i+1))
+		mustExec(`INSERT INTO career.master_paths_pillars (user_id, master_career_path_id, pillar_id, emphasis_weight, sort_order)
+		          VALUES ($1, $2, $3, 5, $4)`, userID, pathID, pillarID, float64(i+1))
 	}
 	var token uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT share_token FROM career.master_career_paths WHERE id = $1`, pathID).Scan(&token); err != nil {

@@ -199,14 +199,16 @@ Rule applied to every table with `visibility_level`:
 
 ## 9. Migration plan (numbers updated)
 
+Numbers shifted by one on 2026-11-27: 000003 is `integrity` (known issues 7–10).
+
 | Step | Migration / artifact | Content |
 | --- | --- | --- |
-| 1 | 000003 `taxonomy_schema` | Schema `taxonomy` + its seven tables; down drops the schema |
-| 2 | 000004 `scoring_params` | Versioned table + version 1 (section 8) |
-| 3 | 000005 `pillar_occupation_link` | `occupation_id`, `pillar_kind` on pillars; `declared_seniority` on career paths |
+| 1 | 000004 `taxonomy_schema` | Schema `taxonomy` + its seven tables; down drops the schema |
+| 2 | 000005 `scoring_params` | Versioned table + version 1 (section 8) |
+| 3 | 000006 `pillar_occupation_link` | `occupation_id`, `pillar_kind` on pillars; `declared_seniority` on career paths |
 | 4 | Import script (Go) | Loads selected O\*NET occupations, elements, requirements, alternate titles; records source version |
 | 5 | Crosswalk seed | Manual mapping of the ~40 catalog technologies + skills to O\*NET elements, with confidence and note |
-| 6 | 000006 `evidence_and_match` | `user_evidence`, `occupation_match`, `profile_composition`, `suggest_seniority` |
+| 6 | 000007 `evidence_and_match` | `user_evidence`, `occupation_match`, `profile_composition`, `suggest_seniority` |
 | 7 | Gate | Run on the author's real profile (entered manually through the app, never seeded) and review |
 
 First O\*NET slice: Web Developers (15-1254), Web and Digital Interface Designers (15-1255), Software Developers (15-1252), Graphic Designers, plus at most one more. ESCO and CUOC wait until the gate passes.
@@ -229,3 +231,9 @@ Tests to add (pure SQL in `database/tests`, same style as `test_query_fixes.sql`
 | 4 | Scoring reads projects only | Open: solved by `user_evidence` (step 6) |
 | 5 | Handover doc listed missing files | Fixed: marked `(planned)` |
 | 6 | Rollups walked below private nodes | Fixed, extended to all three audiences (commit 138cd32) |
+| 7 | Pillars, career paths and parent projects could link across users | Fixed: composite `(id, user_id)` foreign keys (migration 000003) |
+| 8 | `share_token` was not unique | Fixed: unique constraint (000003) |
+| 9 | `experiences`, `educations`, `certifications`, `languages` had no visibility, so evidence from them could not respect audiences | Fixed: `visibility_level`, default `private` (000003); unblocks issue 4 |
+| 10 | Trigger functions depended on the caller's `search_path` | Fixed: pinned to `career, pg_temp` (000003) |
+| 11 | A share token from any of the user's paths opened all their unlisted content | Open: a link opens only its own path (decided 2026-11-27) |
+| 12 | `users.is_active` was not checked; inactive profiles were still served | Open: hidden from public and shared audiences |

@@ -129,22 +129,22 @@ erDiagram
 ### C. Evidence & Profile Nodes (One-to-Many with `users`)
 | Table | Hierarchy / Sorting | Privacy & Integrity Shields |
 | :--- | :--- | :--- |
-| `projects` | `parent_id`, `project_type`, `display_mode`, `sort_order` | `visibility_level`, `valid_dates`, `valid_current_status`, cycle trigger. |
-| `experiences` | `sort_order` | `valid_dates`, `valid_current_status`. |
-| `educations` | `sort_order` | `valid_dates`, `valid_current_status`. |
-| `certifications` | `sort_order` | `valid_dates`, duplicate name/org unique index. |
+| `projects` | `parent_id`, `project_type`, `display_mode`, `sort_order` | `visibility_level`, `valid_dates`, `valid_current_status`, cycle trigger, parent must belong to the same user (`(parent_id, user_id)` FK, 000003). |
+| `experiences` | `sort_order` | `visibility_level` (000003), `valid_dates`, `valid_current_status`. |
+| `educations` | `sort_order` | `visibility_level` (000003), `valid_dates`, `valid_current_status`. |
+| `certifications` | `sort_order` | `visibility_level` (000003), `valid_dates`, duplicate name/org unique index. |
 | `publications` | `sort_order` | `visibility_level`, `valid_publication_type`. |
-| `languages` | `sort_order` | `valid_proficiency`, duplicate language unique index. |
+| `languages` | `sort_order` | `visibility_level` (000003), `valid_proficiency`, duplicate language unique index. |
 | `professional_pillars` | `sort_order` | `visibility_level`, `unique_user_pillar_slug`. |
-| `master_career_paths` | `sort_order`, `is_primary` | `visibility_level`, `share_token`, `unique_user_master_career_path_slug`, single primary index. |
+| `master_career_paths` | `sort_order`, `is_primary` | `visibility_level`, `share_token` (unique, 000003), `unique_user_master_career_path_slug`, single primary index. |
 
 ### D. Graph Junction Tables (Many-to-Many)
 | Junction Table | Connected Entities | Specialized Columns |
 | :--- | :--- | :--- |
-| `master_paths_pillars` | `master_career_paths` $\leftrightarrow$ `professional_pillars` | `emphasis_weight` (1-10), `sort_order`. |
+| `master_paths_pillars` | `master_career_paths` $\leftrightarrow$ `professional_pillars` | `user_id` (both sides must belong to it, 000003), `emphasis_weight` (1-10), `sort_order`. |
 | `pillars_technologies` | `professional_pillars` $\leftrightarrow$ `technologies` | `importance_weight` (1-10). |
 | `pillars_skills` | `professional_pillars` $\leftrightarrow$ `skills` | `importance_weight` (1-10). |
-| `pillars_projects` | `professional_pillars` $\leftrightarrow$ `projects` | `relevance_weight` (1-10), `sort_order`, `is_pinned`. |
+| `pillars_projects` | `professional_pillars` $\leftrightarrow$ `projects` | `user_id` (both sides must belong to it, 000003), `relevance_weight` (1-10), `sort_order`, `is_pinned`. |
 | `projects_technologies` | `projects` $\leftrightarrow$ `technologies` | `tech_relevance_weight` (1-10), `tech_mastery_level` (1-5), `tech_feature_rank` (1-5). |
 | `projects_skills` | `projects` $\leftrightarrow$ `skills` | `skill_relevance_weight` (1-10), `skill_mastery_level` (1-5), `skill_feature_rank` (1-5). |
 | `experiences_technologies` | `experiences` $\leftrightarrow$ `technologies` | `tech_relevance_weight` (1-10), `tech_mastery_level` (1-5). |

@@ -37,6 +37,7 @@ run_tests() {
     run_sql "database/tests/test_constraints.sql"
     run_sql "database/tests/test_queries.sql"
     run_sql "database/tests/test_query_fixes.sql"
+    run_sql "database/tests/test_integrity.sql"
     echo "🎉 All database tests passed successfully!"
 }
 

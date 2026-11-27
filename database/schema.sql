@@ -74,6 +74,7 @@ CREATE DOMAIN career.visibility_type AS text
 
 CREATE FUNCTION career.prevent_project_hierarchy_cycle() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'career', 'pg_temp'
     AS $$
 DECLARE
     ancestor_cursor UUID := NEW.parent_id;
@@ -112,6 +113,7 @@ $$;
 
 CREATE FUNCTION career.update_updated_at_column() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'career', 'pg_temp'
     AS $$
 BEGIN
     NEW.updated_at = CURRENT_TIMESTAMP;
@@ -141,6 +143,7 @@ CREATE TABLE career.certifications (
     sort_order double precision DEFAULT 0.0 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    visibility_level career.visibility_type DEFAULT 'private'::text NOT NULL,
     CONSTRAINT valid_dates CHECK (((expiration_date IS NULL) OR (issue_date <= expiration_date)))
 );
 
@@ -190,6 +193,7 @@ CREATE TABLE career.educations (
     sort_order double precision DEFAULT 0.0 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    visibility_level career.visibility_type DEFAULT 'private'::text NOT NULL,
     CONSTRAINT valid_current_status CHECK ((((is_current = true) AND (end_date IS NULL)) OR (is_current = false))),
     CONSTRAINT valid_dates CHECK (((end_date IS NULL) OR (start_date <= end_date)))
 );
@@ -239,6 +243,7 @@ CREATE TABLE career.experiences (
     sort_order double precision DEFAULT 0.0 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    visibility_level career.visibility_type DEFAULT 'private'::text NOT NULL,
     CONSTRAINT valid_current_status CHECK ((((is_current = true) AND (end_date IS NULL)) OR (is_current = false))),
     CONSTRAINT valid_dates CHECK (((end_date IS NULL) OR (start_date <= end_date)))
 );
@@ -288,6 +293,7 @@ CREATE TABLE career.languages (
     sort_order double precision DEFAULT 0.0 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    visibility_level career.visibility_type DEFAULT 'private'::text NOT NULL,
     CONSTRAINT valid_proficiency CHECK ((proficiency = ANY (ARRAY['native'::text, 'fluent'::text, 'advanced'::text, 'intermediate'::text, 'beginner'::text])))
 );
 
@@ -323,6 +329,7 @@ CREATE TABLE career.master_paths_pillars (
     sort_order double precision DEFAULT 0.0 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    user_id uuid NOT NULL,
     CONSTRAINT valid_master_pillar_emphasis CHECK (((emphasis_weight >= 1) AND (emphasis_weight <= 10)))
 );
 
@@ -339,6 +346,7 @@ CREATE TABLE career.pillars_projects (
     relevance_weight integer DEFAULT 5 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    user_id uuid NOT NULL,
     CONSTRAINT valid_pillar_project_relevance CHECK (((relevance_weight >= 1) AND (relevance_weight <= 10)))
 );
 
@@ -610,11 +618,27 @@ ALTER TABLE ONLY career.languages
 
 
 --
+-- Name: master_career_paths master_career_paths_id_user_unique; Type: CONSTRAINT; Schema: career; Owner: -
+--
+
+ALTER TABLE ONLY career.master_career_paths
+    ADD CONSTRAINT master_career_paths_id_user_unique UNIQUE (id, user_id);
+
+
+--
 -- Name: master_career_paths master_career_paths_pkey; Type: CONSTRAINT; Schema: career; Owner: -
 --
 
 ALTER TABLE ONLY career.master_career_paths
     ADD CONSTRAINT master_career_paths_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: master_career_paths master_career_paths_share_token_unique; Type: CONSTRAINT; Schema: career; Owner: -
+--
+
+ALTER TABLE ONLY career.master_career_paths
+    ADD CONSTRAINT master_career_paths_share_token_unique UNIQUE (share_token);
 
 
 --
@@ -650,11 +674,27 @@ ALTER TABLE ONLY career.pillars_technologies
 
 
 --
+-- Name: professional_pillars professional_pillars_id_user_unique; Type: CONSTRAINT; Schema: career; Owner: -
+--
+
+ALTER TABLE ONLY career.professional_pillars
+    ADD CONSTRAINT professional_pillars_id_user_unique UNIQUE (id, user_id);
+
+
+--
 -- Name: professional_pillars professional_pillars_pkey; Type: CONSTRAINT; Schema: career; Owner: -
 --
 
 ALTER TABLE ONLY career.professional_pillars
     ADD CONSTRAINT professional_pillars_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: projects projects_id_user_unique; Type: CONSTRAINT; Schema: career; Owner: -
+--
+
+ALTER TABLE ONLY career.projects
+    ADD CONSTRAINT projects_id_user_unique UNIQUE (id, user_id);
 
 
 --
@@ -829,13 +869,6 @@ CREATE INDEX idx_experiences_skills_skill_id ON career.experiences_skills USING 
 --
 
 CREATE INDEX idx_experiences_technologies_tech_id ON career.experiences_technologies USING btree (technology_id);
-
-
---
--- Name: idx_master_career_paths_share_token; Type: INDEX; Schema: career; Owner: -
---
-
-CREATE INDEX idx_master_career_paths_share_token ON career.master_career_paths USING btree (share_token);
 
 
 --
@@ -1276,35 +1309,35 @@ ALTER TABLE ONLY career.master_career_paths
 
 
 --
--- Name: master_paths_pillars master_paths_pillars_master_career_path_id_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
+-- Name: master_paths_pillars master_paths_pillars_path_same_user_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
 --
 
 ALTER TABLE ONLY career.master_paths_pillars
-    ADD CONSTRAINT master_paths_pillars_master_career_path_id_fkey FOREIGN KEY (master_career_path_id) REFERENCES career.master_career_paths(id) ON DELETE CASCADE;
+    ADD CONSTRAINT master_paths_pillars_path_same_user_fkey FOREIGN KEY (master_career_path_id, user_id) REFERENCES career.master_career_paths(id, user_id) ON DELETE CASCADE;
 
 
 --
--- Name: master_paths_pillars master_paths_pillars_pillar_id_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
+-- Name: master_paths_pillars master_paths_pillars_pillar_same_user_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
 --
 
 ALTER TABLE ONLY career.master_paths_pillars
-    ADD CONSTRAINT master_paths_pillars_pillar_id_fkey FOREIGN KEY (pillar_id) REFERENCES career.professional_pillars(id) ON DELETE CASCADE;
+    ADD CONSTRAINT master_paths_pillars_pillar_same_user_fkey FOREIGN KEY (pillar_id, user_id) REFERENCES career.professional_pillars(id, user_id) ON DELETE CASCADE;
 
 
 --
--- Name: pillars_projects pillars_projects_pillar_id_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
---
-
-ALTER TABLE ONLY career.pillars_projects
-    ADD CONSTRAINT pillars_projects_pillar_id_fkey FOREIGN KEY (pillar_id) REFERENCES career.professional_pillars(id) ON DELETE CASCADE;
-
-
---
--- Name: pillars_projects pillars_projects_project_id_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
+-- Name: pillars_projects pillars_projects_pillar_same_user_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
 --
 
 ALTER TABLE ONLY career.pillars_projects
-    ADD CONSTRAINT pillars_projects_project_id_fkey FOREIGN KEY (project_id) REFERENCES career.projects(id) ON DELETE CASCADE;
+    ADD CONSTRAINT pillars_projects_pillar_same_user_fkey FOREIGN KEY (pillar_id, user_id) REFERENCES career.professional_pillars(id, user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: pillars_projects pillars_projects_project_same_user_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
+--
+
+ALTER TABLE ONLY career.pillars_projects
+    ADD CONSTRAINT pillars_projects_project_same_user_fkey FOREIGN KEY (project_id, user_id) REFERENCES career.projects(id, user_id) ON DELETE CASCADE;
 
 
 --
@@ -1348,11 +1381,11 @@ ALTER TABLE ONLY career.professional_pillars
 
 
 --
--- Name: projects projects_parent_id_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
+-- Name: projects projects_parent_same_user_fkey; Type: FK CONSTRAINT; Schema: career; Owner: -
 --
 
 ALTER TABLE ONLY career.projects
-    ADD CONSTRAINT projects_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES career.projects(id) ON DELETE CASCADE;
+    ADD CONSTRAINT projects_parent_same_user_fkey FOREIGN KEY (parent_id, user_id) REFERENCES career.projects(id, user_id) ON DELETE CASCADE;
 
 
 --
