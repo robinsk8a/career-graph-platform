@@ -48,7 +48,7 @@ career-graph-platform/
 │   │   ├── sqlc.yaml             # (planned) sqlc configuration file
 │   │   ├── go.mod
 │   │   ├── go.sum                # created by `go mod tidy` on first run
-│   │   └── Dockerfile            # (planned)
+│   │   └── Dockerfile            # static binary on distroless (nonroot); `/server healthcheck` for the container check
 │   │
 │   └── web/                      # 🎨 Frontend (SvelteKit 3 / TypeScript / adapter-node)
 │       ├── src/
@@ -61,9 +61,7 @@ career-graph-platform/
 │       │   └── routes/           # / and /p/[username] (public card + share-link upgrade); dashboard (planned)
 │       ├── vite.config.ts        # SvelteKit config lives here in Kit 3 (no svelte.config.js); dev proxy /v1 -> API
 │       ├── package.json
-│       ├── svelte.config.js
-│       ├── vite.config.ts
-│       └── Dockerfile
+│       └── Dockerfile            # node:alpine runtime with only build/ + package.json, runs as `node`
 │
 ├── database/                     # 🗄️ Database Management & Migrations
 │   ├── migrations/               # Immutable versioned migration files
@@ -87,10 +85,14 @@ career-graph-platform/
 │   ├── USER_JOURNEY.md           # (planned) 6-Stage end-to-end user lifecycle
 │   └── API_SPEC.md               # (planned) REST API endpoints & payload contracts
 │
-├── scripts/                      # Local environment & CI scripts
-│   └── db.sh                     # Migration, seed, and test runner
+├── deploy/
+│   └── Caddyfile                 # Reverse proxy: /v1/* -> api, rest -> web; TLS when SITE_ADDRESS is a domain
 │
-├── docker-compose.yml            # Local orchestration: PostgreSQL 18, pgAdmin, migrate (API + Web planned)
+├── scripts/                      # Local environment & CI scripts
+│   ├── db.sh                     # Migration, seed, and test runner
+│   └── smoke.sh                  # Smoke test of the running stack through Caddy (local or VPS)
+│
+├── docker-compose.yml            # PostgreSQL 18, pgAdmin, migrate (profile tools); api, web, caddy (profile app)
 ├── Makefile                      # Universal project CLI task runner
 ├── .env.example                  # Template environment variables
 ├── .gitignore

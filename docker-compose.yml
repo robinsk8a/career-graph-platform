@@ -49,8 +49,57 @@ services:
     volumes:
       - pgadmin_data:/var/lib/pgadmin
 
+  # ---------------------------------------------------------------------------
+  # Application stack (profile "app"): `make stack-up`. Only Caddy publishes a
+  # port; the API and the web app are reachable inside the compose network only.
+  # ---------------------------------------------------------------------------
+  api:
+    build: ./apps/api
+    image: career-graph-api:local
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-career_db}?sslmode=disable&search_path=career,public"
+      API_PORT: "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build: ./apps/web
+    image: career-graph-web:local
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:8080
+      # Public origin of the site (adapter-node): must match what the browser uses.
+      ORIGIN: ${SITE_ORIGIN:-http://localhost:8000}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${STACK_PORT:-8000}:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
 volumes:
   postgres_data:
     driver: local
   pgadmin_data:
+    driver: local
+  caddy_data:
+    driver: local
+  caddy_config:
     driver: local

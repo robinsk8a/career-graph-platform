@@ -1,0 +1,29 @@
+# =============================================================================
+# Reverse proxy: the only public entry point.
+#   /v1/*  -> Go API (api:8080)   /healthz and anything else of the API stay internal
+#   rest   -> SvelteKit (web:3000)
+# SITE_ADDRESS is ":80" locally (plain HTTP on the published port). On the VPS
+# it is the domain name, and Caddy then gets and renews TLS certificates itself.
+#
+# No access log on purpose (Caddy logs none unless a `log` directive is added):
+# requests carry X-Share-Token, and a log must never record it.
+# =============================================================================
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle /v1/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+}

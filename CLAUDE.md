@@ -2,6 +2,24 @@
 
 Read this first in every session. It records what the project is, how Robinson wants to work, the rules already decided, what is done, and what comes next.
 
+## Status: paused at a foundation MVP (2026-11-27)
+
+Robinson paused the project to work on simpler projects and build technical knowledge; he will come back to it. **The VPS deploy is postponed**, not cancelled.
+
+**What works today** (all tested): the database with visibility model B and integrity checks; the Go API's profile summary card with share links scoped to one path; the SvelteKit page `/p/{username}` (server-rendered public card, `#s=<token>` upgrade to the shared view); the full Docker stack behind Caddy. Start it with `make stack-up` (then `make db-up` and `make db-seed` on a new database) and check it with `make smoke`; the site is on `http://localhost:8000`.
+
+**What it is not yet:** a matching system. Nothing is compared with official occupations until phase 2–3. Call it a foundation MVP, not the match system, in articles or a portfolio.
+
+**When resuming:**
+1. **Check before building.** Dependencies will have moved (SvelteKit 3 especially). Run `make db-reset`, `make api-test` (with `DATABASE_URL`), `make web-test`, `make web-check`, `make stack-up` + `make smoke`, and fix what broke before new work.
+2. **Deploy** (phase 1 step 3 below), if still wanted.
+3. **Phase 2** (official reference data).
+4. **Data entry through the app: missing from the original plan and needed by the phase 3 gate.** The gate says Robinson enters his real profile through the app, but today the app only reads one card. Needs authentication (open question; recommended: email + argon2id password, sessions in Postgres, HttpOnly cookies, invite-only sign-up), write endpoints (projects with technology/skill evidence, pillars, career paths, experiences, educations, certifications, visibility), and simple editing screens. Probably the largest remaining piece.
+5. **Phase 3** (match engine) and the gate. Design the vacancy model (next item) before building it.
+6. **Vacancies and validation: not designed yet, needed by the thesis.** The thesis covers "any profile or vacancy" and the validation set compares vacancies against a title-based baseline, but the spec has no vacancy model and no profile↔vacancy comparison. Recommended v1 = profile side (items 1–5); this item is the version that proves the thesis.
+
+Not needed for v1: recruiter search, community layer, ESCO/CUOC, sqlc, visual polish.
+
 ## Why this project exists
 
 Job titles no longer work as a shared language: the same title hides different roles, and different titles hide the same role. Recruiters often cannot say what they need, and hybrid professionals cannot tell where they fit. Robinson's own case: "Design Engineer" returns both web product roles and CAD/mechanical roles, and almost no LinkedIn listings use the name.
@@ -26,7 +44,7 @@ Full design: [`docs/MATCH_SYSTEM_SPEC.md`](docs/MATCH_SYSTEM_SPEC.md). Database 
 | Database | PostgreSQL 18, golang-migrate, pure-SQL tests | `database/` |
 | API | Go 1.24+, chi, pgx v5 (hand-written queries for now) | `apps/api/` |
 | Web | SvelteKit 3, TypeScript, adapter-node, Vitest | `apps/web/` |
-| Infra | Docker Compose (Postgres, pgAdmin, migrate) | `docker-compose.yml` |
+| Infra | Docker Compose (Postgres, pgAdmin, migrate; profile `app`: API, web, Caddy) | `docker-compose.yml`, `deploy/Caddyfile`, `apps/*/Dockerfile` |
 
 `PROJECT_STATE_AND_HANDOVER.md` has the full monorepo map; items marked `(planned)` do not exist yet.
 
@@ -80,7 +98,8 @@ make api-test           # Go unit + integration tests (integration needs DATABAS
 | 4b0d244 | `apps/api`: `GET /healthz`, `GET /v1/profiles/{username}` (summary card), server-side audience, 15 Go tests, `make api-run` / `api-test`, `API_PORT` in `.env.example` |
 | 0684ada | Migration 000003 `integrity`: composite `(id, user_id)` FKs (pillar pins, path compositions, parent projects), unique `share_token`, `visibility_level` (default private) on experiences/educations/certifications/languages, pinned `search_path` on trigger functions; `test_integrity.sql` (8 tests, exact SQLSTATEs); seeds and fixtures pass `user_id`; constraint test 12 now catches `check_violation` only |
 | 2bbfbb9 | Share link scope: token resolves to one path (recipe 5: public/unlisted, active user); summary card takes a path ID, `shared` without one returns nothing; inactive users hidden outside owner; `model.Viewer`, `ResolveShareToken` replaces `ShareTokenMatches`; SQL tests 15–18, 3 new Go integration tests |
-| (pending commit, `feat/web-profile-card`) | `apps/web` (SvelteKit 3): `/p/{username}` renders the public card on the server (real 404s); a `#s=<token>` fragment upgrades it in the browser to the shared view, also from the 404 page (unlisted primary paths); same-origin `/v1` (Vite proxy in dev, `handleFetch` rewrite to `API_URL` on the server); 39 Vitest tests; `make web-*`; stale query copy removed from `DATABASE_ARCHITECTURE.md` |
+| f014861 | `apps/web` (SvelteKit 3): `/p/{username}` renders the public card on the server (real 404s); a `#s=<token>` fragment upgrades it in the browser to the shared view, also from the 404 page (unlisted primary paths); same-origin `/v1` (Vite proxy in dev, `handleFetch` rewrite to `API_URL` on the server); 39 Vitest tests; `make web-*`; stale query copy removed from `DATABASE_ARCHITECTURE.md` |
+| (pending commit, `feat/docker`) | Dockerfiles (API: distroless nonroot + `healthcheck` subcommand; web: node alpine, `build/` only, user `node`), `deploy/Caddyfile` (`/v1/*` -> api, rest -> web, security headers, no access log), compose profile `app` (only Caddy publishes a port), `scripts/smoke.sh` (6 checks), `make stack-*` / `smoke` |
 
 Verified on Robinson's Mac (2026-11-24): `make db-reset` on PostgreSQL 18.6 (32/32 SQL tests), `make api-test` on Go 1.27.4 with the `.env` `DATABASE_URL` (15/15, integration tests not skipped), and a live `make api-run` smoke test. `scripts/db.sh` had lost its executable bit in b7f6c89 (every `make db-*` failed); restored on `feat/api-skeleton`.
 
@@ -98,9 +117,9 @@ Done 2026-11-24/27: API work committed, PRs opened and merged into `main`.
 2. ~~Slice 2, `fix/share-token-scope`~~ (spec known issues 11–12): share link opens only its own path; inactive users hidden. Merged (2bbfbb9).
 
 ### Phase 1: first vertical slice (finish)
-1. ~~**Web, first view**~~ (`apps/web`): profile card at `/p/{username}`, share links as `/p/{username}#s=<token>` (the fragment never reaches a server or log; the page sends the token in `X-Share-Token`). Pending commit. Known trade-offs: share-link visitors briefly see the public card before the shared one; the token stays in the address bar so a refresh keeps working.
-2. **Dockerfile** for the API and a compose service.
-3. **Deploy to the VPS** (shared with two friends): reverse proxy + TLS. Phase 1 ends with this running publicly.
+1. ~~**Web, first view**~~ (`apps/web`): profile card at `/p/{username}`, share links as `/p/{username}#s=<token>` (the fragment never reaches a server or log; the page sends the token in `X-Share-Token`). Merged (f014861). Known trade-offs: share-link visitors briefly see the public card before the shared one; the token stays in the address bar so a refresh keeps working.
+2. ~~**Docker**~~: images for API and web, Caddy as the single entry point, compose profile `app`, `scripts/smoke.sh`. Pending commit.
+3. **Deploy to the VPS** (shared with two friends): production override (domain in `SITE_ADDRESS` for automatic TLS, no published Postgres/pgAdmin ports, real secrets), **a least-privilege database role for the API** (today it connects as the `postgres` superuser; `SELECT` on `career` is enough for now), migrations + demo seeds only, backups, `make smoke url=https://<domain>`. Ask first: free ports/domains on the shared VPS, any existing reverse proxy, where backups go. Phase 1 ends with this running publicly.
 4. **Article 1, "Why job titles fail"** (Robinson writes; draw on the thesis problem statement).
 
 ### Phase 2: official reference (spec section 9, steps 1–5)

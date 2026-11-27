@@ -2,7 +2,7 @@
 # CAREER GRAPH PLATFORM: DATABASE MAKEFILE (PostgreSQL 18)
 # =============================================================================
 
-.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test api-run api-test web-install web-dev web-test web-check web-build
+.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test api-run api-test web-install web-dev web-test web-check web-build stack-up stack-down stack-logs smoke
 
 # Load environment variables if .env exists
 -include .env
@@ -75,3 +75,15 @@ web-check: ## Type-check the web app (svelte-check)
 
 web-build: ## Build the web app for production (adapter-node, output in apps/web/build)
 	cd apps/web && npm run build
+
+stack-up: ## Build and start the full stack (Postgres, API, web, Caddy on :8000); then db-up/db-seed if new
+	docker compose --profile app up -d --build
+
+stack-down: ## Stop the full stack (keeps data volumes)
+	docker compose --profile app down
+
+stack-logs: ## Follow API, web and Caddy logs
+	docker compose --profile app logs -f api web caddy
+
+smoke: ## Smoke-test the running stack through Caddy: make smoke [url=http://localhost:8000]
+	@./scripts/smoke.sh $(url)
