@@ -25,7 +25,7 @@ Full design: [`docs/MATCH_SYSTEM_SPEC.md`](docs/MATCH_SYSTEM_SPEC.md). Database 
 | --- | --- | --- |
 | Database | PostgreSQL 18, golang-migrate, pure-SQL tests | `database/` |
 | API | Go 1.24+, chi, pgx v5 (hand-written queries for now) | `apps/api/` |
-| Web | SvelteKit (planned) | `apps/web/` (does not exist yet) |
+| Web | SvelteKit 3, TypeScript, adapter-node, Vitest | `apps/web/` |
 | Infra | Docker Compose (Postgres, pgAdmin, migrate) | `docker-compose.yml` |
 
 `PROJECT_STATE_AND_HANDOVER.md` has the full monorepo map; items marked `(planned)` do not exist yet.
@@ -79,7 +79,8 @@ make api-test           # Go unit + integration tests (integration needs DATABAS
 | 138cd32 | Visibility model B: migration 000002 (private by default), `:audience` on all queries, `share_token` owner-only, demo seed visibility explicit, 14 SQL tests |
 | 4b0d244 | `apps/api`: `GET /healthz`, `GET /v1/profiles/{username}` (summary card), server-side audience, 15 Go tests, `make api-run` / `api-test`, `API_PORT` in `.env.example` |
 | 0684ada | Migration 000003 `integrity`: composite `(id, user_id)` FKs (pillar pins, path compositions, parent projects), unique `share_token`, `visibility_level` (default private) on experiences/educations/certifications/languages, pinned `search_path` on trigger functions; `test_integrity.sql` (8 tests, exact SQLSTATEs); seeds and fixtures pass `user_id`; constraint test 12 now catches `check_violation` only |
-| (pending commit, `fix/share-token-scope`) | Share link scope: token resolves to one path (recipe 5: public/unlisted, active user); summary card takes a path ID, `shared` without one returns nothing; inactive users hidden outside owner; `model.Viewer`, `ResolveShareToken` replaces `ShareTokenMatches`; SQL tests 15–18, 3 new Go integration tests |
+| 2bbfbb9 | Share link scope: token resolves to one path (recipe 5: public/unlisted, active user); summary card takes a path ID, `shared` without one returns nothing; inactive users hidden outside owner; `model.Viewer`, `ResolveShareToken` replaces `ShareTokenMatches`; SQL tests 15–18, 3 new Go integration tests |
+| (pending commit, `feat/web-profile-card`) | `apps/web` (SvelteKit 3): `/p/{username}` renders the public card on the server (real 404s); a `#s=<token>` fragment upgrades it in the browser to the shared view, also from the 404 page (unlisted primary paths); same-origin `/v1` (Vite proxy in dev, `handleFetch` rewrite to `API_URL` on the server); 39 Vitest tests; `make web-*`; stale query copy removed from `DATABASE_ARCHITECTURE.md` |
 
 Verified on Robinson's Mac (2026-11-24): `make db-reset` on PostgreSQL 18.6 (32/32 SQL tests), `make api-test` on Go 1.27.4 with the `.env` `DATABASE_URL` (15/15, integration tests not skipped), and a live `make api-run` smoke test. `scripts/db.sh` had lost its executable bit in b7f6c89 (every `make db-*` failed); restored on `feat/api-skeleton`.
 
@@ -94,10 +95,10 @@ Done 2026-11-24/27: API work committed, PRs opened and merged into `main`.
 
 ### 0.5 Integrity and share scope (approved 2026-11-27)
 1. ~~Slice 1, `fix/integrity-migration`: migration 000003~~ (spec known issues 7–10). Merged (0684ada).
-2. ~~Slice 2, `fix/share-token-scope`~~ (spec known issues 11–12): share link opens only its own path; inactive users hidden. Pending commit.
+2. ~~Slice 2, `fix/share-token-scope`~~ (spec known issues 11–12): share link opens only its own path; inactive users hidden. Merged (2bbfbb9).
 
 ### Phase 1: first vertical slice (finish)
-1. **Web, first view** (`apps/web`, SvelteKit): render the profile summary card from `GET /v1/profiles/{username}`. For share links, prefer a URL fragment (`/p/{username}#s=<token>`): fragments are never sent to servers or logged; the page passes the token in the `X-Share-Token` header.
+1. ~~**Web, first view**~~ (`apps/web`): profile card at `/p/{username}`, share links as `/p/{username}#s=<token>` (the fragment never reaches a server or log; the page sends the token in `X-Share-Token`). Pending commit. Known trade-offs: share-link visitors briefly see the public card before the shared one; the token stays in the address bar so a refresh keeps working.
 2. **Dockerfile** for the API and a compose service.
 3. **Deploy to the VPS** (shared with two friends): reverse proxy + TLS. Phase 1 ends with this running publicly.
 4. **Article 1, "Why job titles fail"** (Robinson writes; draw on the thesis problem statement).
@@ -119,6 +120,8 @@ Authentication (needed for the `owner` audience), more endpoints (pillar scores,
 - When to switch the query layer to sqlc.
 
 ## Environment notes
+
+- **SvelteKit 3 differs from Kit 2 docs and examples:** config goes in `sveltekit({...})` inside `vite.config.ts` (no `svelte.config.js`); `$lib` is now `#lib` (a `package.json` subpath import) and TS imports carry the extension (`#lib/api.ts`); env vars are declared in `src/env.ts` with `defineEnvVars` and read from `$app/env/private` / `$app/env/public`; `HandleFetch` and friends come from `@sveltejs/kit/hooks`; `tsconfig.json` extends `$app/tsconfig`. Verified against the installed types, not memory.
 
 - Go ≥ 1.24 and pgx v5.8.0 were chosen so the sandbox could build and test them. pgx v5.13 needs Go 1.25; upgrade with `go get github.com/jackc/pgx/v5@latest` when wanted.
 - Robinson also keeps the thesis and the earlier spec as Claude docs (not reachable from here). This repo is the source of truth for code decisions.

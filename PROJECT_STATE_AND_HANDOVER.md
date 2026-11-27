@@ -50,13 +50,16 @@ career-graph-platform/
 │   │   ├── go.sum                # created by `go mod tidy` on first run
 │   │   └── Dockerfile            # (planned)
 │   │
-│   └── web/                      # (planned) 🎨 Frontend Client (SvelteKit / TypeScript / TailwindCSS)
+│   └── web/                      # 🎨 Frontend (SvelteKit 3 / TypeScript / adapter-node)
 │       ├── src/
-│       │   ├── lib/              # Reusable UI components, graph visualizers, stores
-│       │   │   ├── components/   # Drag-and-drop cards, skill badges, timelines
-│       │   │   ├── graph/        # D3.js or Mermaid graph canvas rendering
-│       │   │   └── api/          # Typed API client fetching from Go backend
-│       │   └── routes/           # Pages (Dashboard, Multi-Profile Public Views)
+│       │   ├── env.ts            # API_URL (server side only)
+│       │   ├── hooks.server.ts   # server-side /v1 fetches go to API_URL
+│       │   ├── lib/              # API client, share-token reader, ProfileCard, ProfileView (import as #lib/...)
+│       │   │   ├── server/       # server-only: API rewrite, public profile load
+│       │   │   ├── components/   # (planned) drag-and-drop cards, skill badges, timelines
+│       │   │   └── graph/        # (planned) graph canvas rendering
+│       │   └── routes/           # / and /p/[username] (public card + share-link upgrade); dashboard (planned)
+│       ├── vite.config.ts        # SvelteKit config lives here in Kit 3 (no svelte.config.js); dev proxy /v1 -> API
 │       ├── package.json
 │       ├── svelte.config.js
 │       ├── vite.config.ts

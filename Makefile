@@ -2,7 +2,7 @@
 # CAREER GRAPH PLATFORM: DATABASE MAKEFILE (PostgreSQL 18)
 # =============================================================================
 
-.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test api-run api-test
+.PHONY: help docker-up docker-down docker-logs pgadmin-up db-up db-down db-version db-force db-new db-seed db-test db-schema-dump db-reset test api-run api-test web-install web-dev web-test web-check web-build
 
 # Load environment variables if .env exists
 -include .env
@@ -60,3 +60,18 @@ api-run: ## Run the Go API locally (needs the database up; reads DATABASE_URL fr
 
 api-test: ## Run Go unit + integration tests (integration tests need DATABASE_URL)
 	cd apps/api && go test ./...
+
+web-install: ## Install web dependencies (apps/web)
+	cd apps/web && npm ci
+
+web-dev: ## Run the SvelteKit dev server on :5173 (proxies /v1 to the API; run api-run too)
+	cd apps/web && npm run dev
+
+web-test: ## Run web unit and component tests (Vitest)
+	cd apps/web && npm test
+
+web-check: ## Type-check the web app (svelte-check)
+	cd apps/web && npm run check
+
+web-build: ## Build the web app for production (adapter-node, output in apps/web/build)
+	cd apps/web && npm run build

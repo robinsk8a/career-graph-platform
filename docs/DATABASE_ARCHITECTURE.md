@@ -159,32 +159,9 @@ erDiagram
 ## 🍳 5. Key Query Recipes
 
 ### Recipe 1: Recruiter 6-Second Executive Scan
-```sql
-SELECT 
-    u.id AS user_id,
-    u.full_name,
-    u.username,
-    u.avatar_url,
-    mcp.title AS hybrid_job_title,
-    mcp.headline,
-    mcp.share_token,
-    (
-        SELECT jsonb_agg(
-            jsonb_build_object(
-                'pillar_id', pp2.id,
-                'title', pp2.title,
-                'emphasis', mpp2.emphasis_weight,
-                'sort_order', mpp2.sort_order
-            ) ORDER BY mpp2.sort_order ASC
-        )
-        FROM career.master_paths_pillars mpp2
-        JOIN career.professional_pillars pp2 ON mpp2.pillar_id = pp2.id
-        WHERE mpp2.master_career_path_id = mcp.id
-    ) AS pillars_summary
-FROM career.users u
-JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
-WHERE u.username = :username;
-```
+Source: [`database/queries/career_path_scoring.sql`](../database/queries/career_path_scoring.sql) (recipes 4 and 5); served by `GET /v1/profiles/{username}`.
+
+One row for the profile card: name, avatar, the career path's title and headline, and its pillars in order. Without a share link it shows the primary path. A share link first resolves to the one path it opens (recipe 5), and the card then shows that path with its unlisted pillars. `share_token` is returned to the owner only, and inactive users are visible to their owner only.
 
 ### Recipe 2: Composable Master Career Path Competency Radar
 Source: [`database/queries/career_path_scoring.sql`](../database/queries/career_path_scoring.sql) (recipe 3).
