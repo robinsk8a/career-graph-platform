@@ -1,6 +1,8 @@
 // Package model holds the domain types shared by the API layers.
 package model
 
+import "github.com/google/uuid"
+
 // Audience decides what a request is allowed to see. It is always resolved by
 // the server from who is asking, never accepted from the caller.
 type Audience string
@@ -15,3 +17,11 @@ const (
 	// AudiencePublic sees public items only: anyone else.
 	AudiencePublic Audience = "public"
 )
+
+// Viewer is what the server decided a request may see: an audience and, for
+// a share link, the one career path that link opens. A nil PathID means the
+// user's primary path; the shared audience always has a PathID.
+type Viewer struct {
+	Audience Audience
+	PathID   *uuid.UUID
+}

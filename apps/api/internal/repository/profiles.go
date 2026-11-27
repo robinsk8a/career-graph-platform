@@ -47,7 +47,10 @@ func (s *Store) Ping(ctx context.Context) error {
 // Any other audience value behaves like public, so a mistake fails closed.
 
 // profileSummarySQL mirrors database/queries/career_path_scoring.sql, recipe 4.
-// $1 = username, $2 = audience.
+// $1 = username, $2 = audience, $3 = career path ID (NULL = primary path).
+// The shared audience must name its path (the one its share token opens), so
+// a shared view can never fall back to the primary path. Inactive users are
+// visible to their owner only.
 const profileSummarySQL = `
 SELECT
     u.id,
@@ -73,17 +76,20 @@ SELECT
                OR ($2::text = 'shared' AND pp2.visibility_level = 'unlisted'))
     )
 FROM career.users u
-JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
+JOIN career.master_career_paths mcp ON mcp.user_id = u.id
+ AND (($3::uuid IS NULL AND mcp.is_primary = TRUE AND $2::text <> 'shared') OR mcp.id = $3::uuid)
 WHERE u.username = $1
+  AND ($2::text = 'owner' OR u.is_active)
   AND ($2::text = 'owner' OR mcp.visibility_level = 'public'
        OR ($2::text = 'shared' AND mcp.visibility_level = 'unlisted'))`
 
 // GetProfileSummary returns the summary card for a username, as the given
-// audience may see it. A user with no primary career path visible to the
-// audience returns ErrNotFound.
-func (s *Store) GetProfileSummary(ctx context.Context, username string, audience model.Audience) (model.ProfileSummary, error) {
+// audience may see it, built from the career path pathID (nil = the primary
+// path). A path the audience cannot see, a shared audience without a path,
+// or an inactive user (outside owner) returns ErrNotFound.
+func (s *Store) GetProfileSummary(ctx context.Context, username string, audience model.Audience, pathID *uuid.UUID) (model.ProfileSummary, error) {
 	var p model.ProfileSummary
-	err := s.pool.QueryRow(ctx, profileSummarySQL, username, string(audience)).Scan(
+	err := s.pool.QueryRow(ctx, profileSummarySQL, username, string(audience), pathID).Scan(
 		&p.UserID,
 		&p.FullName,
 		&p.Username,
@@ -105,20 +111,28 @@ func (s *Store) GetProfileSummary(ctx context.Context, username string, audience
 	return p, nil
 }
 
-// shareTokenSQL checks whether a token is the share link of one of the user's
-// career paths.
+// shareTokenSQL mirrors database/queries/career_path_scoring.sql, recipe 5:
+// the one career path a share token opens. Private paths and inactive users
+// resolve to nothing. $1 = username, $2 = token.
 const shareTokenSQL = `
-SELECT EXISTS (
-    SELECT 1
-    FROM career.users u
-    JOIN career.master_career_paths mcp ON mcp.user_id = u.id
-    WHERE u.username = $1
-      AND mcp.share_token = $2
-)`
+SELECT mcp.id
+FROM career.users u
+JOIN career.master_career_paths mcp ON mcp.user_id = u.id
+WHERE u.username = $1
+  AND mcp.share_token = $2
+  AND u.is_active
+  AND mcp.visibility_level IN ('public', 'unlisted')`
 
-// ShareTokenMatches reports whether token is a share link of the user.
-func (s *Store) ShareTokenMatches(ctx context.Context, username string, token uuid.UUID) (bool, error) {
-	var ok bool
-	err := s.pool.QueryRow(ctx, shareTokenSQL, username, token).Scan(&ok)
-	return ok, err
+// ResolveShareToken returns the career path that token opens for username,
+// and false when it opens nothing.
+func (s *Store) ResolveShareToken(ctx context.Context, username string, token uuid.UUID) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	err := s.pool.QueryRow(ctx, shareTokenSQL, username, token).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return id, true, nil
 }

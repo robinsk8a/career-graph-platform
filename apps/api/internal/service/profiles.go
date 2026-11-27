@@ -14,8 +14,8 @@ import (
 // ProfileStore is what the service needs from the database.
 type ProfileStore interface {
 	Ping(ctx context.Context) error
-	GetProfileSummary(ctx context.Context, username string, audience model.Audience) (model.ProfileSummary, error)
-	ShareTokenMatches(ctx context.Context, username string, token uuid.UUID) (bool, error)
+	GetProfileSummary(ctx context.Context, username string, audience model.Audience, pathID *uuid.UUID) (model.ProfileSummary, error)
+	ResolveShareToken(ctx context.Context, username string, token uuid.UUID) (uuid.UUID, bool, error)
 }
 
 // ErrNotFound means the profile does not exist or is not visible to the
@@ -41,28 +41,32 @@ func (p *Profiles) Health(ctx context.Context) error {
 	return p.store.Ping(ctx)
 }
 
-// ResolveAudience decides what the requester may see. It never trusts an
+// ResolveViewer decides what the requester may see. It never trusts an
 // audience sent by the caller:
-//   - a valid share token for this user  -> shared
-//   - anything else (none, malformed, wrong user) -> public
+//   - a valid share token for this user -> shared, scoped to the one path the
+//     token belongs to (the database only resolves public/unlisted paths of
+//     active users)
+//   - anything else (none, malformed, wrong user, private path) -> public,
+//     primary path
 //
 // Owner access needs authentication, which does not exist yet.
-func (p *Profiles) ResolveAudience(ctx context.Context, username, shareToken string) (model.Audience, error) {
+func (p *Profiles) ResolveViewer(ctx context.Context, username, shareToken string) (model.Viewer, error) {
+	public := model.Viewer{Audience: model.AudiencePublic}
 	if shareToken == "" {
-		return model.AudiencePublic, nil
+		return public, nil
 	}
 	token, err := uuid.Parse(shareToken)
 	if err != nil {
-		return model.AudiencePublic, nil
+		return public, nil
 	}
-	ok, err := p.store.ShareTokenMatches(ctx, username, token)
+	pathID, ok, err := p.store.ResolveShareToken(ctx, username, token)
 	if err != nil {
-		return "", err
+		return model.Viewer{}, err
 	}
-	if ok {
-		return model.AudienceShared, nil
+	if !ok {
+		return public, nil
 	}
-	return model.AudiencePublic, nil
+	return model.Viewer{Audience: model.AudienceShared, PathID: &pathID}, nil
 }
 
 // Summary returns the profile summary card for username, as seen by whoever
@@ -71,13 +75,13 @@ func (p *Profiles) Summary(ctx context.Context, username, shareToken string) (mo
 	if !usernamePattern.MatchString(username) {
 		return model.ProfileSummary{}, "", ErrNotFound
 	}
-	audience, err := p.ResolveAudience(ctx, username, shareToken)
+	viewer, err := p.ResolveViewer(ctx, username, shareToken)
 	if err != nil {
 		return model.ProfileSummary{}, "", err
 	}
-	summary, err := p.store.GetProfileSummary(ctx, username, audience)
+	summary, err := p.store.GetProfileSummary(ctx, username, viewer.Audience, viewer.PathID)
 	if err != nil {
 		return model.ProfileSummary{}, "", err
 	}
-	return summary, audience, nil
+	return summary, viewer.Audience, nil
 }

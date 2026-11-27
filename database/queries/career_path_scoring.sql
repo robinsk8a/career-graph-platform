@@ -6,6 +6,7 @@
 --              2. Pillar-Level Skill Alignment (Domain Depth)
 --              3. Master Career Path Composite Rollup Scores (Cross-Discipline Radar)
 --              4. Recruiter "6-Second Scan" Executive Summary Card
+--              5. Share link resolution (token -> the one path it opens)
 --
 -- Scoring conventions (shared by recipes 1-3):
 --   * Evidence of one item on one project = relevance_weight (1-10) x mastery (1-5),
@@ -19,6 +20,8 @@
 --       'shared' -> public + unlisted (someone opening the owner's share link)
 --       'public' -> public only (public pages, recruiter search)
 --     Any other value behaves like 'public', so a typo fails closed.
+--   * A share link opens only its own path (recipe 5 -> recipe 4 :path_id).
+--     Set \set path_id '' for the primary path; 'shared' always needs a path.
 --   * Tests: database/tests/test_query_fixes.sql
 -- =============================================================================
 
@@ -172,6 +175,24 @@ SELECT
           AND (:'audience' = 'owner' OR pp2.visibility_level = 'public' OR (:'audience' = 'shared' AND pp2.visibility_level = 'unlisted'))
     ) AS pillars_summary
 FROM career.users u
-JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
+JOIN career.master_career_paths mcp ON mcp.user_id = u.id
+ AND ((NULLIF(:'path_id', '') IS NULL AND mcp.is_primary = TRUE AND :'audience' <> 'shared') -- primary path, never for a share link
+      OR mcp.id = NULLIF(:'path_id', '')::uuid)                                              -- the path a share token opens (recipe 5)
 WHERE u.username = :username
+  AND (:'audience' = 'owner' OR u.is_active) -- inactive users are visible to their owner only
   AND (:'audience' = 'owner' OR mcp.visibility_level = 'public' OR (:'audience' = 'shared' AND mcp.visibility_level = 'unlisted'));
+
+-- =============================================================================
+-- RECIPE 5: SHARE LINK -> THE ONE CAREER PATH IT OPENS
+-- Run before recipe 4 for a share link: the server resolves the token, and if a
+-- path comes back, runs recipe 4 with audience 'shared' and that :path_id.
+-- No row means the token opens nothing: use audience 'public' and the primary
+-- path instead. Private paths and inactive users never resolve.
+-- =============================================================================
+SELECT mcp.id AS master_career_path_id
+FROM career.users u
+JOIN career.master_career_paths mcp ON mcp.user_id = u.id
+WHERE u.username = :username
+  AND mcp.share_token = :'share_token'
+  AND u.is_active
+  AND mcp.visibility_level IN ('public', 'unlisted');

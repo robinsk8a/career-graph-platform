@@ -207,10 +207,10 @@ These rules are shared by every scoring query and covered by [`database/tests/te
 | Audience | Who | Sees |
 | --- | --- | --- |
 | `owner` | The user, on their own dashboard | Everything |
-| `shared` | Someone opening the owner's share link | `public` + `unlisted` |
+| `shared` | Someone opening the owner's share link | `public` + `unlisted`, inside the one career path the link opens |
 | `public` | Public pages and recruiter search | `public` only |
 
-  Any other value behaves like `public`, so a typo fails closed. The `share_token` (the key to unlisted content) is only returned to the owner.
+  Any other value behaves like `public`, so a typo fails closed. The `share_token` (the key to unlisted content) is only returned to the owner. A token resolves to its own path only (recipe 5: public or unlisted path, active user), and a `shared` query without that path returns nothing. Inactive users are visible to their owner only.
 * **Private by default:** since migration 000002, new projects, publications, pillars and career paths start as `private` until the user shares them.
 
 The query files are the single source of truth; this document describes them rather than copying them, so the two cannot drift apart.

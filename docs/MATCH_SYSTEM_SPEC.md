@@ -235,5 +235,5 @@ Tests to add (pure SQL in `database/tests`, same style as `test_query_fixes.sql`
 | 8 | `share_token` was not unique | Fixed: unique constraint (000003) |
 | 9 | `experiences`, `educations`, `certifications`, `languages` had no visibility, so evidence from them could not respect audiences | Fixed: `visibility_level`, default `private` (000003); unblocks issue 4 |
 | 10 | Trigger functions depended on the caller's `search_path` | Fixed: pinned to `career, pg_temp` (000003) |
-| 11 | A share token from any of the user's paths opened all their unlisted content | Open: a link opens only its own path (decided 2026-11-27) |
-| 12 | `users.is_active` was not checked; inactive profiles were still served | Open: hidden from public and shared audiences |
+| 11 | A share token from any of the user's paths opened all their unlisted content | Fixed: the token resolves to one path (public/unlisted, active user) and the summary card shows only that path; shared without a path returns nothing (recipe 5, `fix/share-token-scope`). Other queries need the same scope when they get endpoints |
+| 12 | `users.is_active` was not checked; inactive profiles were still served | Fixed: hidden from public and shared audiences, visible to the owner (`fix/share-token-scope`) |

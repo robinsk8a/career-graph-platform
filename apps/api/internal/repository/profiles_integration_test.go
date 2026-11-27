@@ -19,7 +19,9 @@ import (
 )
 
 type fixture struct {
+	userID     uuid.UUID
 	username   string
+	pathID     uuid.UUID
 	shareToken uuid.UUID
 }
 
@@ -80,7 +82,44 @@ func createFixture(t *testing.T, pool *pgxpool.Pool, pathVisibility string) fixt
 			t.Errorf("cleanup: %v", err)
 		}
 	})
-	return fixture{username: username, shareToken: token}
+	return fixture{userID: userID, username: username, pathID: pathID, shareToken: token}
+}
+
+// addPath gives the fixture user a second, non-primary career path with the
+// given visibility and one unlisted pillar titled "second path pillar".
+// It returns the path's ID and share token.
+func addPath(t *testing.T, pool *pgxpool.Pool, fx fixture, visibility string) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	pathID, pillarID := uuid.New(), uuid.New()
+	var token uuid.UUID
+	err := pool.QueryRow(ctx, `INSERT INTO career.master_career_paths (id, user_id, title, slug, is_primary, visibility_level)
+	                           VALUES ($1, $2, 'Second Path', $3, FALSE, $4) RETURNING share_token`,
+		pathID, fx.userID, "second-path-"+visibility, visibility).Scan(&token)
+	if err != nil {
+		t.Fatalf("add path: %v", err)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO career.professional_pillars (id, user_id, title, slug, visibility_level)
+		  VALUES ($1, $2, 'second path pillar', $3, 'unlisted')`, []any{pillarID, fx.userID, "second-path-pillar-" + visibility}},
+		{`INSERT INTO career.master_paths_pillars (user_id, master_career_path_id, pillar_id, emphasis_weight)
+		  VALUES ($1, $2, $3, 5)`, []any{fx.userID, pathID, pillarID}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("add path: %v\n%s", err, q.sql)
+		}
+	}
+	return pathID, token
+}
+
+func deactivate(t *testing.T, pool *pgxpool.Pool, fx fixture) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `UPDATE career.users SET is_active = FALSE WHERE id = $1`, fx.userID); err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
 }
 
 func pillarTitles(p model.ProfileSummary) []string {
@@ -120,7 +159,7 @@ func TestProfileSummaryByAudience(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.audience), func(t *testing.T) {
-			got, err := store.GetProfileSummary(ctx, fx.username, tt.audience)
+			got, err := store.GetProfileSummary(ctx, fx.username, tt.audience, &fx.pathID)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -139,55 +178,104 @@ func TestProfileSummaryHiddenPath(t *testing.T) {
 	ctx := context.Background()
 
 	unlisted := createFixture(t, pool, "unlisted")
-	if _, err := store.GetProfileSummary(ctx, unlisted.username, model.AudiencePublic); !errors.Is(err, ErrNotFound) {
+	if _, err := store.GetProfileSummary(ctx, unlisted.username, model.AudiencePublic, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unlisted path, public: err = %v, want ErrNotFound", err)
 	}
-	if _, err := store.GetProfileSummary(ctx, unlisted.username, model.AudienceShared); err != nil {
+	if _, err := store.GetProfileSummary(ctx, unlisted.username, model.AudienceShared, &unlisted.pathID); err != nil {
 		t.Errorf("unlisted path, shared: unexpected error %v", err)
 	}
 
 	private := createFixture(t, pool, "private")
 	for _, aud := range []model.Audience{model.AudiencePublic, model.AudienceShared} {
-		if _, err := store.GetProfileSummary(ctx, private.username, aud); !errors.Is(err, ErrNotFound) {
+		if _, err := store.GetProfileSummary(ctx, private.username, aud, &private.pathID); !errors.Is(err, ErrNotFound) {
 			t.Errorf("private path, %s: err = %v, want ErrNotFound", aud, err)
 		}
 	}
-	if _, err := store.GetProfileSummary(ctx, private.username, model.AudienceOwner); err != nil {
+	if _, err := store.GetProfileSummary(ctx, private.username, model.AudienceOwner, nil); err != nil {
 		t.Errorf("private path, owner: unexpected error %v", err)
 	}
 }
 
 func TestProfileSummaryUnknownUser(t *testing.T) {
 	store, _ := newStore(t)
-	if _, err := store.GetProfileSummary(context.Background(), "no_such_user_x", model.AudienceOwner); !errors.Is(err, ErrNotFound) {
+	if _, err := store.GetProfileSummary(context.Background(), "no_such_user_x", model.AudienceOwner, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
 
-func TestShareTokenMatches(t *testing.T) {
+func TestResolveShareToken(t *testing.T) {
 	store, pool := newStore(t)
 	ctx := context.Background()
 	a := createFixture(t, pool, "public")
 	b := createFixture(t, pool, "public")
+	pathB, tokenB := addPath(t, pool, a, "unlisted")
+	_, tokenC := addPath(t, pool, a, "private")
+	inactive := createFixture(t, pool, "public")
+	deactivate(t, pool, inactive)
 
 	cases := []struct {
 		name     string
 		username string
 		token    uuid.UUID
-		want     bool
+		wantPath uuid.UUID // uuid.Nil = no match
 	}{
-		{"own token", a.username, a.shareToken, true},
-		{"another user's token", a.username, b.shareToken, false},
-		{"random token", a.username, uuid.New(), false},
+		{"primary path token", a.username, a.shareToken, a.pathID},
+		{"second path token opens that path", a.username, tokenB, pathB},
+		{"private path token opens nothing", a.username, tokenC, uuid.Nil},
+		{"another user's token", a.username, b.shareToken, uuid.Nil},
+		{"random token", a.username, uuid.New(), uuid.Nil},
+		{"inactive user's own token", inactive.username, inactive.shareToken, uuid.Nil},
 	}
 	for _, c := range cases {
-		got, err := store.ShareTokenMatches(ctx, c.username, c.token)
+		got, ok, err := store.ResolveShareToken(ctx, c.username, c.token)
 		if err != nil {
 			t.Fatalf("%s: unexpected error %v", c.name, err)
 		}
-		if got != c.want {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		if ok != (c.wantPath != uuid.Nil) || got != c.wantPath {
+			t.Errorf("%s: got %v (ok=%v), want %v", c.name, got, ok, c.wantPath)
 		}
+	}
+}
+
+func TestProfileSummarySharedPathScope(t *testing.T) {
+	store, pool := newStore(t)
+	ctx := context.Background()
+	fx := createFixture(t, pool, "public")
+	pathB, _ := addPath(t, pool, fx, "unlisted")
+
+	got, err := store.GetProfileSummary(ctx, fx.username, model.AudienceShared, &pathB)
+	if err != nil {
+		t.Fatalf("shared, path B: unexpected error %v", err)
+	}
+	if got.HybridJobTitle != "Second Path" || !equal(pillarTitles(got), []string{"second path pillar"}) {
+		t.Errorf("shared, path B: got %q %v, want \"Second Path\" [second path pillar]", got.HybridJobTitle, pillarTitles(got))
+	}
+	if _, err := store.GetProfileSummary(ctx, fx.username, model.AudiencePublic, &pathB); !errors.Is(err, ErrNotFound) {
+		t.Errorf("public, unlisted path B: err = %v, want ErrNotFound", err)
+	}
+	if _, err := store.GetProfileSummary(ctx, fx.username, model.AudienceShared, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("shared without a path: err = %v, want ErrNotFound (no fallback to primary)", err)
+	}
+	other := createFixture(t, pool, "public")
+	if _, err := store.GetProfileSummary(ctx, other.username, model.AudienceShared, &pathB); !errors.Is(err, ErrNotFound) {
+		t.Errorf("path B under another username: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestProfileSummaryInactiveUser(t *testing.T) {
+	store, pool := newStore(t)
+	ctx := context.Background()
+	fx := createFixture(t, pool, "public")
+	deactivate(t, pool, fx)
+
+	if _, err := store.GetProfileSummary(ctx, fx.username, model.AudiencePublic, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("public: err = %v, want ErrNotFound", err)
+	}
+	if _, err := store.GetProfileSummary(ctx, fx.username, model.AudienceShared, &fx.pathID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("shared: err = %v, want ErrNotFound", err)
+	}
+	if _, err := store.GetProfileSummary(ctx, fx.username, model.AudienceOwner, nil); err != nil {
+		t.Errorf("owner: unexpected error %v", err)
 	}
 }
 

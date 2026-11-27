@@ -8,6 +8,8 @@
 --                - unrated mastery (NULL) counts as neutral 3 and is reported
 --                - pillar radar only scores the pillar's own technologies
 --                - share_token is returned to the owner only
+--                - a share token opens only its own path (public/unlisted,
+--                  active user); inactive users are hidden outside owner
 --              project_tree.sql, tech_skill_rollups.sql
 --                - a node the audience cannot see cuts off its whole branch
 --              Every privacy rule is checked for all three audiences:
@@ -97,6 +99,25 @@ INSERT INTO master_career_paths (id, user_id, title, slug, is_primary, visibilit
 INSERT INTO master_paths_pillars (user_id, master_career_path_id, pillar_id, emphasis_weight) VALUES
     ('f0000000-0000-0000-0000-000000000001', 'f3000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-000000000001', 5),
     ('f0000000-0000-0000-0000-000000000001', 'f3000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-000000000002', 5);
+
+-- Share-scope fixture: path B (not primary, unlisted) with its own unlisted
+-- pillar, path C (private), and an inactive user with a public primary path.
+INSERT INTO professional_pillars (id, user_id, title, slug, visibility_level) VALUES
+    ('f2000000-0000-0000-0000-000000000003', 'f0000000-0000-0000-0000-000000000001', 'Path B Pillar', 'path-b-pillar', 'unlisted');
+
+INSERT INTO master_career_paths (id, user_id, title, slug, is_primary, visibility_level) VALUES
+    ('f3000000-0000-0000-0000-000000000002', 'f0000000-0000-0000-0000-000000000001', 'Fixture Path B', 'fixture-path-b', FALSE, 'unlisted'),
+    ('f3000000-0000-0000-0000-000000000003', 'f0000000-0000-0000-0000-000000000001', 'Fixture Path C', 'fixture-path-c', FALSE, 'private');
+
+INSERT INTO master_paths_pillars (user_id, master_career_path_id, pillar_id, emphasis_weight) VALUES
+    ('f0000000-0000-0000-0000-000000000001', 'f3000000-0000-0000-0000-000000000002', 'f2000000-0000-0000-0000-000000000003', 5),
+    ('f0000000-0000-0000-0000-000000000001', 'f3000000-0000-0000-0000-000000000003', 'f2000000-0000-0000-0000-000000000001', 5);
+
+INSERT INTO users (id, username, email, full_name, password_hash, is_active) VALUES
+    ('f0000000-0000-0000-0000-000000000002', 'inactive_fixture', 'inactive.fixture@example.com', 'Inactive Fixture', 'not-a-real-hash', FALSE);
+
+INSERT INTO master_career_paths (id, user_id, title, slug, is_primary, visibility_level) VALUES
+    ('f3000000-0000-0000-0000-000000000004', 'f0000000-0000-0000-0000-000000000002', 'Inactive Path', 'inactive-path', TRUE, 'public');
 
 INSERT INTO projects (id, user_id, parent_id, title, start_date, visibility_level, project_type) VALUES
     ('f4000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000001', NULL, 'Tree T1 Public Root', '2025-01-01', 'public', 'system'),
@@ -221,10 +242,11 @@ LANGUAGE sql AS $$
 $$;
 
 -- career_path_scoring.sql, recipe 4 (privacy-relevant columns only)
-CREATE FUNCTION pg_temp.recipe4(aud TEXT, v_username TEXT)
-RETURNS TABLE (share_token UUID, pillar_count INT)
+CREATE FUNCTION pg_temp.recipe4(aud TEXT, v_username TEXT, v_path_id UUID)
+RETURNS TABLE (title TEXT, share_token UUID, pillar_count INT)
 LANGUAGE sql AS $$
     SELECT
+        mcp.title::TEXT,
         CASE WHEN aud = 'owner' THEN mcp.share_token END,
         (
             SELECT COUNT(*)::INT
@@ -234,9 +256,24 @@ LANGUAGE sql AS $$
               AND (aud = 'owner' OR pp2.visibility_level = 'public' OR (aud = 'shared' AND pp2.visibility_level = 'unlisted'))
         )
     FROM career.users u
-    JOIN career.master_career_paths mcp ON mcp.user_id = u.id AND mcp.is_primary = TRUE
+    JOIN career.master_career_paths mcp ON mcp.user_id = u.id
+     AND ((v_path_id IS NULL AND mcp.is_primary = TRUE AND aud <> 'shared') OR mcp.id = v_path_id)
     WHERE u.username = v_username
+      AND (aud = 'owner' OR u.is_active)
       AND (aud = 'owner' OR mcp.visibility_level = 'public' OR (aud = 'shared' AND mcp.visibility_level = 'unlisted'))
+$$;
+
+-- career_path_scoring.sql, recipe 5 (share link -> the one path it opens)
+CREATE FUNCTION pg_temp.recipe5(v_username TEXT, v_token UUID)
+RETURNS UUID
+LANGUAGE sql AS $$
+    SELECT mcp.id
+    FROM career.users u
+    JOIN career.master_career_paths mcp ON mcp.user_id = u.id
+    WHERE u.username = v_username
+      AND mcp.share_token = v_token
+      AND u.is_active
+      AND mcp.visibility_level IN ('public', 'unlisted')
 $$;
 
 -- project_tree.sql (traversal) -- tech_skill_rollups.sql walks the same nodes
@@ -277,6 +314,13 @@ DECLARE
     c_path UUID := 'f3000000-0000-0000-0000-000000000001';
     c_tree_root UUID := 'f4000000-0000-0000-0000-000000000001';
     c_private_root UUID := 'f4000000-0000-0000-0000-000000000005';
+    c_path_b UUID := 'f3000000-0000-0000-0000-000000000002';
+    c_path_c UUID := 'f3000000-0000-0000-0000-000000000003';
+    c_inactive_path UUID := 'f3000000-0000-0000-0000-000000000004';
+    tok_a UUID;
+    tok_b UUID;
+    tok_c UUID;
+    tok_inactive UUID;
 
     r RECORD;
     v_count INT;
@@ -353,7 +397,7 @@ BEGIN
     -- TEST 9: share_token is returned to the owner only
     -- It is the key to unlisted content; before the fix anyone could read it.
     SELECT string_agg(a || '=' || (x.share_token IS NOT NULL)::TEXT || '/' || x.pillar_count, ' ' ORDER BY a) INTO v_text
-    FROM unnest(ARRAY['owner', 'public', 'shared']) a, pg_temp.recipe4(a, 'scoring_fixture') x;
+    FROM unnest(ARRAY['owner', 'public', 'shared']) a, pg_temp.recipe4(a, 'scoring_fixture', c_path) x;
     IF v_text = 'owner=true/2 public=false/1 shared=false/1' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 9: share_token owner-only; private pillar hidden in summary card.';
     ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 9: Expected owner=true/2 public=false/1 shared=false/1, got %', v_text; END IF;
 
@@ -392,6 +436,47 @@ BEGIN
     SELECT COUNT(*) INTO v_count FROM pg_temp.tree('publc', c_tree_root);
     IF v_count = 2 AND pg_temp.rollup('publc', c_tree_root) = 'nodejs, python' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 14: Unknown audience fails closed (public only).';
     ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 14: Unknown audience returned % nodes', v_count; END IF;
+
+    -- =========================================================================
+    -- SHARE LINK SCOPE & INACTIVE USERS (spec known issues 11-12)
+    -- =========================================================================
+    SELECT share_token INTO tok_a FROM career.master_career_paths WHERE id = c_path;
+    SELECT share_token INTO tok_b FROM career.master_career_paths WHERE id = c_path_b;
+    SELECT share_token INTO tok_c FROM career.master_career_paths WHERE id = c_path_c;
+    SELECT share_token INTO tok_inactive FROM career.master_career_paths WHERE id = c_inactive_path;
+
+    -- TEST 15: a token resolves to its own path only, and only when that path
+    -- is shareable (public/unlisted) and the user is active
+    v_text := concat_ws(' ',
+        'A=' || COALESCE((pg_temp.recipe5('scoring_fixture', tok_a) = c_path)::TEXT, 'none'),
+        'B=' || COALESCE((pg_temp.recipe5('scoring_fixture', tok_b) = c_path_b)::TEXT, 'none'),
+        'C=' || COALESCE(pg_temp.recipe5('scoring_fixture', tok_c)::TEXT, 'none'),
+        'other_user=' || COALESCE(pg_temp.recipe5('scoring_fixture', tok_inactive)::TEXT, 'none'),
+        'inactive=' || COALESCE(pg_temp.recipe5('inactive_fixture', tok_inactive)::TEXT, 'none'));
+    IF v_text = 'A=true B=true C=none other_user=none inactive=none' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 15: Token resolution: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 15: Expected A=true B=true C=none other_user=none inactive=none, got %', v_text; END IF;
+
+    -- TEST 16: a token for path B shows path B and its pillars, not the primary
+    -- path; the same path stays hidden from the public
+    SELECT string_agg(x.title || '/' || x.pillar_count, ' ') INTO v_text
+    FROM pg_temp.recipe4('shared', 'scoring_fixture', c_path_b) x;
+    SELECT COUNT(*) INTO v_count FROM pg_temp.recipe4('public', 'scoring_fixture', c_path_b);
+    IF v_text = 'Fixture Path B/1' AND v_count = 0 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 16: Shared view of path B shows path B only.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 16: Expected Fixture Path B/1 and 0 public rows, got % and %', v_text, v_count; END IF;
+
+    -- TEST 17: a shared view without a resolved path shows nothing (fails
+    -- closed instead of falling back to the primary path)
+    SELECT COUNT(*) INTO v_count FROM pg_temp.recipe4('shared', 'scoring_fixture', NULL);
+    IF v_count = 0 THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 17: Shared view without a path returns nothing.';
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 17: Expected 0 rows, got %', v_count; END IF;
+
+    -- TEST 18: an inactive user is hidden from public and shared, not from owner
+    v_text := concat_ws(' ',
+        'owner=' || (SELECT COUNT(*) FROM pg_temp.recipe4('owner', 'inactive_fixture', NULL)),
+        'public=' || (SELECT COUNT(*) FROM pg_temp.recipe4('public', 'inactive_fixture', NULL)),
+        'shared=' || (SELECT COUNT(*) FROM pg_temp.recipe4('shared', 'inactive_fixture', c_inactive_path)));
+    IF v_text = 'owner=1 public=0 shared=0' THEN passed_count := passed_count + 1; RAISE NOTICE '  [PASS] Test 18: Inactive user per audience: %', v_text;
+    ELSE failed_count := failed_count + 1; RAISE WARNING '  [FAIL] Test 18: Expected owner=1 public=0 shared=0, got %', v_text; END IF;
 
     -- -------------------------------------------------------------------------
     -- FINAL SUMMARY

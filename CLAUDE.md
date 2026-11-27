@@ -60,6 +60,8 @@ make api-test           # Go unit + integration tests (integration needs DATABAS
 - A hidden node cuts off its whole branch in recursive queries.
 - New items default to `private` (migration 000002).
 - `share_token` goes to the owner only; the API reads it from the `X-Share-Token` header, never the URL, and logs only paths.
+- **A share link opens only its own career path.** The server resolves the token to one path (public/unlisted, active user; recipe 5) and the `shared` audience always carries that path ID; without one, a shared query returns nothing (no fallback to the primary path). Any query that gets a `shared` endpoint later (pillar scores, radar, project tree, rollups) must take the path scope too: today only the summary card is scoped.
+- Inactive users (`is_active = false`) are visible to their owner only.
 - Still to build: recruiter search is opt-in; community statistics need at least 10 opted-in people.
 
 **Code**
@@ -76,11 +78,14 @@ make api-test           # Go unit + integration tests (integration needs DATABAS
 | b7f6c89 | Scoring fixes: per-item project counts, unrated mastery = neutral 3 + `unrated_evidence_count`, pillar-only radar; privacy cut-off in tree queries; `test_query_fixes.sql`; docs |
 | 138cd32 | Visibility model B: migration 000002 (private by default), `:audience` on all queries, `share_token` owner-only, demo seed visibility explicit, 14 SQL tests |
 | 4b0d244 | `apps/api`: `GET /healthz`, `GET /v1/profiles/{username}` (summary card), server-side audience, 15 Go tests, `make api-run` / `api-test`, `API_PORT` in `.env.example` |
-| (pending commit, `fix/integrity-migration`) | Migration 000003 `integrity`: composite `(id, user_id)` FKs (pillar pins, path compositions, parent projects), unique `share_token`, `visibility_level` (default private) on experiences/educations/certifications/languages, pinned `search_path` on trigger functions; `test_integrity.sql` (8 tests, exact SQLSTATEs); seeds and fixtures pass `user_id`; constraint test 12 now catches `check_violation` only |
+| 0684ada | Migration 000003 `integrity`: composite `(id, user_id)` FKs (pillar pins, path compositions, parent projects), unique `share_token`, `visibility_level` (default private) on experiences/educations/certifications/languages, pinned `search_path` on trigger functions; `test_integrity.sql` (8 tests, exact SQLSTATEs); seeds and fixtures pass `user_id`; constraint test 12 now catches `check_violation` only |
+| (pending commit, `fix/share-token-scope`) | Share link scope: token resolves to one path (recipe 5: public/unlisted, active user); summary card takes a path ID, `shared` without one returns nothing; inactive users hidden outside owner; `model.Viewer`, `ResolveShareToken` replaces `ShareTokenMatches`; SQL tests 15–18, 3 new Go integration tests |
 
 Verified on Robinson's Mac (2026-11-24): `make db-reset` on PostgreSQL 18.6 (32/32 SQL tests), `make api-test` on Go 1.27.4 with the `.env` `DATABASE_URL` (15/15, integration tests not skipped), and a live `make api-run` smoke test. `scripts/db.sh` had lost its executable bit in b7f6c89 (every `make db-*` failed); restored on `feat/api-skeleton`.
 
 Verified 2026-11-27 on `fix/integrity-migration`: `make db-reset` on PostgreSQL 18.6 (40/40 SQL tests), single-step down/up of 000003 on seeded data (backfill kept all 7 pins and 7 compositions), Go 1.27.4 `go vet` + 15/15 tests.
+
+Verified 2026-11-27 on `fix/share-token-scope`: `make db-reset` on PostgreSQL 18.6 (44/44 SQL tests), Go 1.27.4 `go vet` + 18/18 tests (integration not skipped), recipes 4–5 run from the query file in psql, and a live API smoke test on the demo seeds (no token → primary path, public; path B token → path B, shared; random token or another user's token → public).
 
 ## Next steps, in order
 
@@ -88,11 +93,8 @@ Verified 2026-11-27 on `fix/integrity-migration`: `make db-reset` on PostgreSQL 
 Done 2026-11-24/27: API work committed, PRs opened and merged into `main`.
 
 ### 0.5 Integrity and share scope (approved 2026-11-27)
-1. ~~Slice 1, `fix/integrity-migration`: migration 000003~~ (spec known issues 7–10). Pending commit.
-2. Slice 2, `fix/share-token-scope` (spec known issues 11–12):
-   - A share token opens only its own career path. The server resolves the token to one path; `GET /v1/profiles/{username}` with a valid token shows that path; a token for a private path opens nothing (public view).
-   - Inactive users (`is_active = false`) return 404 to public and shared audiences.
-   - Change the query in all three places; SQL and Go tests first.
+1. ~~Slice 1, `fix/integrity-migration`: migration 000003~~ (spec known issues 7–10). Merged (0684ada).
+2. ~~Slice 2, `fix/share-token-scope`~~ (spec known issues 11–12): share link opens only its own path; inactive users hidden. Pending commit.
 
 ### Phase 1: first vertical slice (finish)
 1. **Web, first view** (`apps/web`, SvelteKit): render the profile summary card from `GET /v1/profiles/{username}`. For share links, prefer a URL fragment (`/p/{username}#s=<token>`): fragments are never sent to servers or logged; the page passes the token in the `X-Share-Token` header.
